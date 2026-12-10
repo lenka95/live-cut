@@ -39,6 +39,7 @@ The window is in Hebrew, right to left. (חלון בעברית, מימין לש�
 19. **Sound only.** In the Render panel, "sound only" gives an MP3 or a WAV of the whole video or of the marked part, with no picture.
 20. **Where renders are saved.** A render always lands in the project's `renders` folder. In the Render panel you can also pick a folder of your own (in the computer's own folder chooser; it's remembered), and a copy of every finished render is put there. A render note gets a "Show in folder" button.
 21. **Before / after is easy to leave.** A "Back to the video" button on the comparison, the same button in the chat closes it, and so does pressing play.
+22. **Updates reach an open window.** If you update Live Cut while a window is open, opening Live Cut again in that folder replaces the old one on the same address (it waits if the AI is mid-change), and a window that is newer than the tool behind it says so instead of having buttons that do nothing.
 
 It runs on your own computer, with your own Claude Code subscription, or with OpenCode and its free models.
 

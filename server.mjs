@@ -6,7 +6,7 @@
 //
 // It only listens on this computer (127.0.0.1) and only serves files from the project folder.
 import http from "node:http";
-import { createReadStream, realpathSync, watch } from "node:fs";
+import { createReadStream, readdirSync, realpathSync, statSync, watch } from "node:fs";
 import { chmod, copyFile, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
 import { execFile, spawn } from "node:child_process";
@@ -31,6 +31,16 @@ import { takeSnapshot, restoreSnapshot, diffSnapshot, pruneSnapshots, readManife
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const NAME = "Live Cut";
 const VERSION = "1.0.0";
+// Which copy of the code this process runs: it changes whenever the tool's own files do, so a window left open across
+// an update can be told apart from the code on disk.
+const BUILD = (() => {
+  let newest = 0;
+  for (const dir of [HERE, path.join(HERE, "lib"), path.join(HERE, "lib", "agents")])
+    try {
+      for (const f of readdirSync(dir)) if (f.endsWith(".mjs")) newest = Math.max(newest, statSync(path.join(dir, f)).mtimeMs);
+    } catch {}
+  return `${VERSION}-${Math.round(newest)}`;
+})();
 
 // ---- arguments ----
 const argv = process.argv.slice(2);
@@ -790,7 +800,7 @@ async function handle(req, res) {
   if (host !== `127.0.0.1:${PORT}` && host !== `localhost:${PORT}`) return send(res, 403, "Forbidden", "text/plain");
   const p = url.pathname;
 
-  if (p === "/ping") return send(res, 200, { name: NAME, root: ROOT });
+  if (p === "/ping") return send(res, 200, { name: NAME, root: ROOT, build: BUILD });
   if (p === "/" || p === "/index.html") {
     const html = (await readFile(path.join(HERE, "public", "index.html"), "utf8")).replaceAll("%%TOKEN%%", TOKEN).replaceAll("%%NAME%%", NAME);
     return send(res, 200, html, "text/html; charset=utf-8");
@@ -818,6 +828,15 @@ async function handle(req, res) {
     return send(res, 200, exportHtml({ folder: path.basename(ROOT), notes }), "text/html; charset=utf-8");
   }
   if (!p.startsWith("/api/")) return send(res, 404, "Not found", "text/plain");
+  // A newer copy of the tool was started for this folder: this one steps aside for it, unless the AI is mid-change.
+  // Like /api/shot, only for a program on this computer that can read the key file, never for a web page.
+  if (p === "/api/step-aside") {
+    if (req.method !== "POST" || req.headers.origin || req.headers["x-lite-shot"] !== SHOT_KEY) return send(res, 403, { error: "No." });
+    if (run.active || busyFiles) return send(res, 200, { ok: false, busy: true });
+    send(res, 200, { ok: true });
+    setTimeout(() => process.exit(0), 150);
+    return;
+  }
   if (p === "/api/shot") {
     // Never from a web page: a browser always says where a POST comes from.
     if (req.method !== "POST" || req.headers.origin || req.headers["x-lite-shot"] !== SHOT_KEY) return send(res, 403, { error: "No." });
@@ -973,9 +992,26 @@ async function existing() {
     const info = JSON.parse(await readFile(path.join(ROOT, NOTES_DIR, "server.json"), "utf8"));
     const r = await fetch(`http://127.0.0.1:${info.port}/ping`, { signal: AbortSignal.timeout(800) });
     const j = await r.json();
-    return j.root === ROOT ? info.port : null;
+    return j.root === ROOT ? { port: info.port, build: j.build ?? null } : null;
   } catch {
     return null;
+  }
+}
+/** Asks the window already open for this folder (running older code) to close, so this one can take its place. */
+async function replaceOlder(port) {
+  try {
+    const key = (await readFile(path.join(ROOT, NOTES_DIR, "shot.key"), "utf8")).trim();
+    const r = await fetch(`http://127.0.0.1:${port}/api/step-aside`, { method: "POST", headers: { "x-lite-shot": key }, signal: AbortSignal.timeout(1500) });
+    const j = await r.json().catch(() => ({}));
+    if (!j.ok) return j.busy ? "busy" : "old";
+    // Gone once it stops answering.
+    for (let i = 0; i < 30; i++) {
+      await new Promise((res) => setTimeout(res, 150));
+      if (!(await fetch(`http://127.0.0.1:${port}/ping`, { signal: AbortSignal.timeout(400) }).then(() => true, () => false))) return "replaced";
+    }
+    return "old";
+  } catch {
+    return "old";
   }
 }
 
@@ -989,11 +1025,24 @@ function openBrowser(url) {
 }
 
 const already = await existing();
+let takeOver = null;
 if (already) {
-  const url = `http://127.0.0.1:${already}/`;
-  console.log(`${NAME} is already open for this folder: ${url}`);
-  openBrowser(url);
-  process.exit(0);
+  const url = `http://127.0.0.1:${already.port}/`;
+  // Same code: just show that window. Older code (the tool was updated since it was opened): take its place, on the
+  // same address, so the tab that's open carries on with the new version.
+  const how = already.build === BUILD ? "same" : await replaceOlder(already.port);
+  if (how === "replaced") takeOver = already.port;
+  else {
+    console.log(
+      how === "same"
+        ? `${NAME} is already open for this folder: ${url}`
+        : how === "busy"
+          ? `${NAME} is open for this folder with an older version, and the AI is working in it right now: ${url}\nRun this again when it finishes to get the update.`
+          : `${NAME} is open for this folder with an older version that can't be replaced automatically: ${url}\nTo get the update, stop that one first (the process listening on port ${already.port}) and run this again.`,
+    );
+    openBrowser(url);
+    process.exit(0);
+  }
 }
 
 await rescan();
@@ -1001,7 +1050,7 @@ await rescan();
 for (const n of notes) if (!n.cmpEntry && n.source && n.source !== "live" && n.picture && n.time != null) n.cmpEntry = renderEntry(n.source, project.entries) ?? undefined;
 for (let i = 0; i < 20; i++) {
   try {
-    PORT = await listen(START_PORT + i);
+    PORT = await listen((takeOver ?? START_PORT) + i);
     break;
   } catch (e) {
     if (e.code !== "EADDRINUSE" || i === 19) {
@@ -1023,7 +1072,7 @@ setInterval(() => void watchSessions().catch(() => {}), 2500).unref?.();
 setInterval(() => {}, 1 << 30);
 
 const url = `http://127.0.0.1:${PORT}/`;
-console.log(`${NAME} is open: ${url}`);
+console.log(takeOver ? `${NAME} was updated and reopened: ${url}` : `${NAME} is open: ${url}`);
 console.log(`Project: ${ROOT}`);
 console.log(`AI: ${[BIN.claude && "Claude Code", BIN.opencode && "OpenCode"].filter(Boolean).join(" and ") || "none found (the window plays videos, but notes can't be sent)"}`);
 openBrowser(url);

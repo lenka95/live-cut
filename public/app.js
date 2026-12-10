@@ -23,6 +23,11 @@ async function api(path, body) {
     body: body ? JSON.stringify(body) : undefined,
   });
   if (r.status === 403 && reloadForNewKey()) return new Promise(() => {}); // the page is reloading
+  // The page is newer than the tool behind it: it was updated while this window stayed open.
+  if (r.status === 404) {
+    const j = await r.json().catch(() => ({}));
+    return j.error && j.error !== "לא מוכר." ? j : { error: "החלון הזה רץ על גרסה ישנה של Live Cut. סגרו אותו ופתחו מחדש (כתבו ל-Claude ״פתח את Live Cut״)." };
+  }
   return r.json().catch(() => ({ error: "אין תשובה מהכלי. הוא עדיין פועל?" }));
 }
 
@@ -1916,6 +1921,7 @@ function openRender() {
       b.textContent = "בחרו תיקייה בחלון שנפתח…";
       const r = await api("/api/render-folder", {});
       if (r.dir) (S.settings = { ...S.settings, renderDir: r.dir }), (c.out = true);
+      else if (r.error) toast(r.error, null, null, 9000);
     } else c.out = b.dataset.out === "mine";
     if (!$("renderDlg").hidden) drawOut();
   });
