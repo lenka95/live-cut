@@ -1359,16 +1359,15 @@ function openSound() {
   };
 }
 
-// ---- files dragged in ----
-// On the timeline or the player: the file goes into the project's assets, at that second. On the note box (or
-// pasted, or from the paperclip): it's a reference for the AI. Either way it's sent with the next note.
+// ---- files attached to a note ----
+// Dragged onto the note box, pasted, or from the paperclip: sent with the next note, for the AI to look at or use.
 S.files = [];
-async function upload(file, kind, at = null) {
-  const item = { name: file.name || "image.png", kind, at, up: true, local: isImage(file.name || ".png") ? URL.createObjectURL(file) : null };
+async function upload(file) {
+  const item = { name: file.name || "image.png", up: true, local: isImage(file.name || ".png") ? URL.createObjectURL(file) : null };
   S.files.push(item);
   renderAttach();
   try {
-    const r = await fetch(`/api/upload?kind=${kind}&name=${encodeURIComponent(item.name)}`, { method: "POST", headers: { "x-lite-token": TOKEN }, body: file }).then((x) => x.json());
+    const r = await fetch(`/api/upload?name=${encodeURIComponent(item.name)}`, { method: "POST", headers: { "x-lite-token": TOKEN }, body: file }).then((x) => x.json());
     if (r.error) throw new Error(r.error);
     Object.assign(item, { path: r.path, name: r.name, up: false });
   } catch (e) {
@@ -1384,9 +1383,9 @@ function renderAttach() {
   row.innerHTML = S.files
     .map(
       (f, i) =>
-        `<span class="att ${f.up ? "up" : ""}" title="${esc(f.kind === "asset" ? `ייכנס לסרטון${f.at != null ? ` ב-${fmt(f.at)}` : ""}` : "רפרנס ל-AI")}">` +
+        `<span class="att ${f.up ? "up" : ""}" title="נשלח ל-AI עם ההערה">` +
         (f.local || (f.path && isImage(f.path)) ? `<img src="${f.local ?? `/p/${encPath(f.path)}`}" alt="">` : `<span>${ICON.clip.replace("<svg", '<svg width="16" height="16"')}</span>`) +
-        `<span class="nm">${esc(f.name)}</span>${f.kind === "asset" ? `<span class="at">${f.at != null ? fmt(f.at) : "לסרטון"}</span>` : ""}` +
+        `<span class="nm">${esc(f.name)}</span>` +
         `<button type="button" data-rm="${i}" aria-label="הסר">×</button></span>`,
     )
     .join("");
@@ -1397,50 +1396,6 @@ const dragFiles = (e) => [...(e.dataTransfer?.types ?? [])].includes("Files");
 addEventListener("dragover", (e) => dragFiles(e) && e.preventDefault());
 addEventListener("drop", (e) => dragFiles(e) && e.preventDefault());
 (() => {
-  const tl = $("timeline");
-  const line = $("dropLine");
-  const atX = (e) => {
-    const r = $("tlArea").getBoundingClientRect();
-    return Math.max(0, Math.min(S.dur, ((e.clientX - r.left) / r.width) * S.dur));
-  };
-  const snapT = (t) => (Math.abs(t - S.t) < S.dur * 0.012 ? S.t : Math.round(t * 10) / 10);
-  const over = (zone, getT) => (e) => {
-    if (!dragFiles(e) || S.source?.type !== "live") return;
-    e.preventDefault();
-    e.dataTransfer.dropEffect = "copy";
-    zone.classList.add("dropping");
-    const t = getT(e);
-    line.hidden = false;
-    line.style.left = pct(t);
-    line.firstChild.textContent = `ייכנס ב-${fmt(t)}`;
-  };
-  const leave = (zone) => () => (zone.classList.remove("dropping"), (line.hidden = true));
-  const drop = (zone, getT) => (e) => {
-    if (!dragFiles(e) || S.source?.type !== "live") return;
-    e.preventDefault();
-    e.stopPropagation();
-    leave(zone)();
-    const t = getT(e);
-    const files = [...e.dataTransfer.files];
-    pause();
-    seek(t);
-    for (const f of files) void upload(f, "asset", t);
-    // A start for the note, saying what and where; the rest is theirs to write.
-    const inp = $("input");
-    if (!inp.value.trim()) inp.value = `הוספתי את ${files.map((f) => f.name).join(", ")} ב-${fmt(t)}: `;
-    inp.focus();
-    inp.setSelectionRange(inp.value.length, inp.value.length);
-    inputDir();
-  };
-  const tT = (e) => snapT(atX(e));
-  tl.addEventListener("dragover", over(tl, tT));
-  tl.addEventListener("dragleave", leave(tl));
-  tl.addEventListener("drop", drop(tl, tT));
-  // On the player: at the second it's on.
-  const v = $("viewer");
-  v.addEventListener("dragover", over(v, () => S.t));
-  v.addEventListener("dragleave", leave(v));
-  v.addEventListener("drop", drop(v, () => S.t));
   // The note box: references.
   const box = $("composer");
   box.addEventListener("dragover", (e) => dragFiles(e) && (e.preventDefault(), box.classList.add("dropping")));
@@ -1449,18 +1404,18 @@ addEventListener("drop", (e) => dragFiles(e) && e.preventDefault());
     if (!dragFiles(e)) return;
     e.preventDefault();
     box.classList.remove("dropping");
-    for (const f of e.dataTransfer.files) void upload(f, "ref");
+    for (const f of e.dataTransfer.files) void upload(f);
   });
   $("input").addEventListener("paste", (e) => {
     const files = [...(e.clipboardData?.files ?? [])];
     if (!files.length) return;
     e.preventDefault();
-    for (const f of files) void upload(f, "ref");
+    for (const f of files) void upload(f);
   });
   $("clipBtn").innerHTML = ICON.clip;
   $("clipBtn").onclick = () => $("fileIn").click();
   $("fileIn").onchange = () => {
-    for (const f of $("fileIn").files) void upload(f, "ref");
+    for (const f of $("fileIn").files) void upload(f);
     $("fileIn").value = "";
   };
 })();
@@ -2099,7 +2054,7 @@ async function sendNote(text, { anyMoment = false, render = null, edit = null } 
   if (render) body.render = render;
   if (edit) body.edit = edit;
   const files = S.files.filter((f) => f.path);
-  if (files.length) body.attach = files.map(({ path, at, kind }) => ({ path, at, kind }));
+  if (files.length) body.attach = files.map(({ path }) => ({ path }));
   const circled = !anyMoment && S.attach && S.marks.length > 0;
   if (!anyMoment && S.attach && S.source && S.dur > 0) {
     body.time = Math.round(S.t * 1000) / 1000;

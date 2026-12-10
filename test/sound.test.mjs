@@ -13,9 +13,9 @@ test("fix sound: only known choices, and an exact instruction for the AI", () =>
   assert.equal(voiceFilters(["level"]).includes("loudnorm=I=-14"), true);
 });
 
-test("a dragged-in file and a reference are told to the AI", () => {
-  const m = buildMessage([{ text: "מוזיקה לרקע", time: null, attach: [{ path: "assets/song.mp3", at: 12, kind: "asset" }, { path: ".live-cut/refs/look.png", at: null, kind: "ref" }] }]);
-  assert.match(m, /dragged the file assets\/song.mp3 into the video at 12s/);
-  assert.match(m, /attached \.live-cut\/refs\/look.png as a reference/);
+test("files attached to a note are told to the AI", () => {
+  const m = buildMessage([{ text: "תכניס את השיר הזה לרקע", time: null, attach: [{ path: ".live-cut/refs/song.mp3" }, { path: ".live-cut/refs/look.png" }] }]);
+  assert.match(m, /attached \.live-cut\/refs\/song.mp3: open it before changing anything\. If the note asks to put it in the video, copy it into the project/);
+  assert.match(m, /attached \.live-cut\/refs\/look.png/);
 });
 

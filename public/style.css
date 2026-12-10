@@ -616,10 +616,8 @@ textarea:focus { border-color: rgba(255, 255, 255, 0.3); }
 .sound-card .listen { display: flex; gap: 6px; align-items: center; margin-top: 10px; flex-wrap: wrap; }
 .sound-card .listen .on { border-color: var(--ok); color: var(--ok); }
 
-/* ---- files dragged in ---- */
-.drop-line { position: absolute; top: 0; bottom: 0; width: 0; border-left: 2px dashed var(--ok); pointer-events: none; z-index: 5; }
-.drop-line span { position: absolute; top: 2px; left: 6px; background: var(--ok); color: #000; font-size: 11px; padding: 1px 6px; border-radius: 6px; white-space: nowrap; direction: rtl; }
-.timeline.dropping, .composer.dropping { box-shadow: 0 0 0 2px var(--ok); }
+/* ---- files attached to a note ---- */
+.composer.dropping { box-shadow: 0 0 0 2px var(--ok); }
 .attach-row { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 0; }
 .attach-row[hidden] { display: none; }
 .att { position: relative; display: inline-flex; align-items: center; gap: 6px; max-width: 180px; height: 44px; padding: 0 8px 0 4px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); font-size: 11px; color: var(--muted); }

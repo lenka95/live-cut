@@ -704,12 +704,11 @@ async function soundPreview(body) {
   return { ok: true, before, after };
 }
 
-// ---- files dragged into the window ----
-// To the timeline: copied into the project's assets folder, to be used in the video. To the note box: kept in
-// .live-cut/refs as a reference for the AI to look at. Never overwrites a file; the name gets "-2", "-3"...
+// ---- files attached to a note ----
+// Kept in .live-cut/refs, for the AI to look at, or to put in the video if the note says so. Never overwrites a
+// file; the name gets "-2", "-3"...
 const UPLOAD_MAX = 4 * 1024 ** 3;
 async function receiveFile(req, url) {
-  const kind = url.searchParams.get("kind") === "asset" ? "asset" : "ref";
   const raw = String(url.searchParams.get("name") ?? "file").normalize("NFC");
   const clean = path.basename(raw).replace(/[\u0000-\u001f<>:"/\\|?*]+/g, "-").replace(/^\.+/, "").slice(-120) || "file";
   const ext = path.extname(clean).toLowerCase();
@@ -719,14 +718,13 @@ async function receiveFile(req, url) {
   }
   const size = Number(req.headers["content-length"]);
   if (size > UPLOAD_MAX) return req.resume(), { error: "הקובץ גדול מדי." };
-  const dirRel = kind === "asset" ? "assets" : `${NOTES_DIR}/refs`;
+  const dirRel = `${NOTES_DIR}/refs`;
   const dir = path.join(ROOT, ...dirRel.split("/"));
   await mkdir(dir, { recursive: true });
   const stem = clean.slice(0, clean.length - ext.length);
   let name = clean;
   for (let i = 2; await stat(path.join(dir, name)).catch(() => null); i++) name = `${stem}-${i}${ext}`;
   const file = path.join(dir, name);
-  if (kind === "asset") ownUntil = Date.now() + 5000; // our own change, not someone else editing the folder
   const ok = await new Promise((resolve) => {
     const out = createWriteStream(file);
     let got = 0;
@@ -745,13 +743,13 @@ async function receiveFile(req, url) {
   }
   return { ok: true, path: `${dirRel}/${name}`, name };
 }
-/** What was attached to a note, kept only if it's a file that was dragged in. */
+/** What was attached to a note, kept only if it's a file attached through the window. */
 function attachList(raw) {
   if (!Array.isArray(raw)) return [];
   return raw
     .slice(0, 12)
-    .map((a) => ({ path: String(a?.path ?? ""), at: Number.isFinite(a?.at) ? Math.max(0, Math.round(a.at * 100) / 100) : null, kind: a?.kind === "asset" ? "asset" : "ref" }))
-    .filter((a) => /^(assets|\.live-cut\/refs)\/[^/]+$/.test(a.path) && !a.path.includes(".."));
+    .map((a) => ({ path: String(a?.path ?? "") }))
+    .filter((a) => /^\.live-cut\/refs\/[^/]+$/.test(a.path) && !a.path.includes(".."));
 }
 
 async function addNote(body) {
