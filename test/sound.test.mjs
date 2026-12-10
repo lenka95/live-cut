@@ -19,15 +19,3 @@ test("a dragged-in file and a reference are told to the AI", () => {
   assert.match(m, /attached \.live-cut\/refs\/look.png as a reference/);
 });
 
-test("a conversation Live Cut continued as a copy leads back to the one it was copied from", async () => {
-  const { mkdtemp, mkdir, writeFile } = await import("node:fs/promises");
-  const { tmpdir } = await import("node:os");
-  const path = await import("node:path");
-  const { parentOf } = await import("../lib/agents/claude.mjs");
-  const home = await mkdtemp(path.join(tmpdir(), "lc-home-"));
-  await mkdir(path.join(home, "projects", "-x"), { recursive: true });
-  const line = { type: "derived-from", sessions: [{ type: "claude_code_session", id: "aaaaaaaa-1", via: "fork" }, { type: "claude_code_session", id: "bbbbbbbb-2", via: "subprocess" }] };
-  await writeFile(path.join(home, "projects", "-x", "cccccccc-3.jsonl"), `{"type":"custom-title"}\n${JSON.stringify(line)}\n`);
-  assert.equal(await parentOf("cccccccc-3", home), "aaaaaaaa-1");
-  assert.equal(await parentOf("dddddddd-4", home), null);
-});

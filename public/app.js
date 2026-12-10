@@ -2015,7 +2015,7 @@ $("openChatBtn").addEventListener("click", async () => {
   const r = await api("/api/open-chat", {});
   if (!r?.ok) toast("לא מצאתי את השיחה הזאת באפליקציה של Claude");
   // The notes went to a copy of that chat (so the two never write over each other): it doesn't show what they did.
-  else if (r.copy) toast("פתחתי את השיחה המקורית באפליקציה. התיקונים מ-Live Cut נעשו בעותק שלה, אז הם לא מופיעים שם.", null, null, 9000);
+  else if (r.imported) toast("השיחה נפתחת באפליקציה של Claude, עם כל מה שתוקן ב-Live Cut.", null, null, 6000);
 });
 $("newChatBtn").addEventListener("click", () => api("/api/follow", { id: null }));
 // The list of fixes as a page to print or save as a PDF, in a new tab.

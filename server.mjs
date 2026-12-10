@@ -991,14 +991,17 @@ async function handle(req, res) {
   }
   // Opens the Claude desktop app on the chat this session belongs to.
   if (p === "/api/open-chat") {
-    // A conversation Live Cut continued as a copy isn't in the app: then the chat it was copied from.
-    const chat = follow.agent === "claude" ? await claude.appChatOrOrigin(follow.id) : null;
-    const local = chat?.id;
-    if (!local || !/^local_[A-Za-z0-9-]{1,64}$/.test(local)) return send(res, 200, { ok: false });
-    const url = `claude://code/continue?session=${local}`;
+    if (follow.agent !== "claude" || !follow.id) return send(res, 200, { ok: false });
+    const chat = await claude.appChatFor(follow.id);
+    let url;
+    if (chat?.id && /^local_[A-Za-z0-9-]{1,64}$/.test(chat.id)) url = `claude://code/continue?session=${chat.id}`;
+    // Not in the app yet: a conversation from the terminal, or the copy Live Cut continued so the app's chat and
+    // Live Cut never write into the same one. The app brings it in, with everything Live Cut fixed in it.
+    else if (/^[0-9a-f-]{36}$/i.test(follow.id)) url = `claude://resume?session=${follow.id}`;
+    else return send(res, 200, { ok: false });
     const [cmd, args] = process.platform === "darwin" ? ["open", [url]] : process.platform === "win32" ? ["cmd", ["/c", "start", "", url]] : ["xdg-open", [url]];
     execFile(cmd, args, () => {});
-    return send(res, 200, { ok: true, copy: !!chat.copy });
+    return send(res, 200, { ok: true, imported: !chat });
   }
   if (p === "/api/follow") {
     if (body.id === "auto") {
