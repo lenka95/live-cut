@@ -6,7 +6,7 @@
 //
 // It only listens on this computer (127.0.0.1) and only serves files from the project folder.
 import http from "node:http";
-import { createReadStream, readdirSync, realpathSync, statSync, watch } from "node:fs";
+import { createReadStream, createWriteStream, readdirSync, realpathSync, statSync, watch } from "node:fs";
 import { chmod, copyFile, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
 import { execFile, spawn } from "node:child_process";
@@ -24,6 +24,7 @@ import { locate } from "./lib/locate.mjs";
 import { createFastShot } from "./lib/fastshot.mjs";
 import { exportHtml } from "./lib/export.mjs";
 import { renderChoice } from "./lib/render.mjs";
+import { editChoice, voiceFilters } from "./lib/sound.mjs";
 import { frameCommand } from "./lib/win.mjs";
 import { pickFolder, reveal, outputExt } from "./lib/folders.mjs";
 import { takeSnapshot, restoreSnapshot, diffSnapshot, pruneSnapshots, readManifest } from "./lib/snapshots.mjs";
@@ -680,8 +681,81 @@ async function redoNote(id) {
   }
 }
 
+// "Fix sound": a few seconds of the voice, as it is and with the chosen filters, to hear before sending.
+async function soundPreview(body) {
+  const src = typeof body.src === "string" ? safeJoin(ROOT, body.src.replace(/^\/+/, "")) : null;
+  if (!src || !(await stat(src).catch(() => null))) return { error: "לא מצאתי את קובץ הקול." };
+  const opts = Array.isArray(body.opts) ? body.opts : [];
+  const filters = voiceFilters(opts);
+  const at = Math.max(0, Number(body.at) || 0);
+  const dir = path.join(ROOT, NOTES_DIR, "sound");
+  await mkdir(dir, { recursive: true });
+  const stamp = Date.now().toString(36);
+  const out = (name, af) =>
+    new Promise((resolve) => {
+      const file = path.join(dir, `${name}-${stamp}.wav`);
+      const args = ["-hide_banner", "-y", "-ss", String(at), "-t", "8", "-i", src, "-vn", ...(af ? ["-af", af] : []), "-ar", "48000", file];
+      execFile("ffmpeg", args, { timeout: 60_000, windowsHide: true }, (err) => resolve(err ? null : `${NOTES_DIR}/sound/${path.basename(file)}`));
+    });
+  // Old previews go.
+  for (const f of await readdir(dir).catch(() => [])) if (!f.includes(stamp)) void rm(path.join(dir, f), { force: true });
+  const [before, after] = await Promise.all([out("before", ""), out("after", filters.replace(/loudnorm=[^,]*/, "loudnorm=I=-14:TP=-1.5:LRA=9"))]);
+  if (!before || !after) return { error: "לא הצלחתי להכין דוגמה (צריך ffmpeg במחשב)." };
+  return { ok: true, before, after };
+}
+
+// ---- files dragged into the window ----
+// To the timeline: copied into the project's assets folder, to be used in the video. To the note box: kept in
+// .live-cut/refs as a reference for the AI to look at. Never overwrites a file; the name gets "-2", "-3"...
+const UPLOAD_MAX = 4 * 1024 ** 3;
+async function receiveFile(req, url) {
+  const kind = url.searchParams.get("kind") === "asset" ? "asset" : "ref";
+  const raw = String(url.searchParams.get("name") ?? "file").normalize("NFC");
+  const clean = path.basename(raw).replace(/[\u0000-\u001f<>:"/\\|?*]+/g, "-").replace(/^\.+/, "").slice(-120) || "file";
+  const ext = path.extname(clean).toLowerCase();
+  if (!/^\.(png|jpe?g|webp|gif|heic|avif|svg|mp4|mov|m4v|webm|mp3|wav|m4a|aac|ogg|flac|aiff?|pdf|txt|md)$/.test(ext)) {
+    req.resume();
+    return { error: `את סוג הקובץ הזה (${ext || "בלי סיומת"}) אי אפשר להוסיף.` };
+  }
+  const size = Number(req.headers["content-length"]);
+  if (size > UPLOAD_MAX) return req.resume(), { error: "הקובץ גדול מדי." };
+  const dirRel = kind === "asset" ? "assets" : `${NOTES_DIR}/refs`;
+  const dir = path.join(ROOT, ...dirRel.split("/"));
+  await mkdir(dir, { recursive: true });
+  const stem = clean.slice(0, clean.length - ext.length);
+  let name = clean;
+  for (let i = 2; await stat(path.join(dir, name)).catch(() => null); i++) name = `${stem}-${i}${ext}`;
+  const file = path.join(dir, name);
+  if (kind === "asset") ownUntil = Date.now() + 5000; // our own change, not someone else editing the folder
+  const ok = await new Promise((resolve) => {
+    const out = createWriteStream(file);
+    let got = 0;
+    req.on("data", (c) => {
+      got += c.length;
+      if (got > UPLOAD_MAX) req.destroy();
+    });
+    req.on("error", () => resolve(false));
+    out.on("error", () => resolve(false));
+    out.on("finish", () => resolve(got > 0));
+    req.pipe(out);
+  });
+  if (!ok) {
+    await rm(file, { force: true });
+    return { error: "הקובץ לא הגיע בשלמותו. נסו שוב." };
+  }
+  return { ok: true, path: `${dirRel}/${name}`, name };
+}
+/** What was attached to a note, kept only if it's a file that was dragged in. */
+function attachList(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .slice(0, 12)
+    .map((a) => ({ path: String(a?.path ?? ""), at: Number.isFinite(a?.at) ? Math.max(0, Math.round(a.at * 100) / 100) : null, kind: a?.kind === "asset" ? "asset" : "ref" }))
+    .filter((a) => /^(assets|\.live-cut\/refs)\/[^/]+$/.test(a.path) && !a.path.includes(".."));
+}
+
 async function addNote(body) {
-  const text = String(body.text ?? "").trim().slice(0, 4000);
+  const text = (String(body.text ?? "").trim() || (Array.isArray(body.attach) && body.attach.length ? "(צירפתי קבצים)" : "")).slice(0, 4000);
   if (!text) return { error: "כתבו מה לשנות." };
   const time = Number.isFinite(body.time) ? Math.max(0, body.time) : null;
   const source = typeof body.source === "string" ? body.source.slice(0, 300) : null;
@@ -691,6 +765,11 @@ async function addNote(body) {
   // A render asked for from the "Render" panel carries the settings picked there.
   const render = renderChoice(body.render, { entries: project.entries, outDir: settings.renderDir });
   if (render) note.render = render;
+  // "Fix sound": what to do to the voice and the music.
+  const edit = editChoice(body.edit);
+  if (edit) note.edit = edit;
+  const attach = attachList(body.attach);
+  if (attach.length) note.attach = attach;
   // What you circled: the box in the video's pixels, the strokes (to show them again), and on a live preview the
   // composition's elements inside it.
   const r = body.region;
@@ -861,6 +940,8 @@ async function handle(req, res) {
     });
   }
   if (req.method !== "POST") return send(res, 405, { error: "השתמשו ב-POST." });
+  // A file dragged into the window: the bytes themselves, not JSON.
+  if (p === "/api/upload") return send(res, 200, await receiveFile(req, url));
   const body = await readBody(req).catch(() => null);
   if (!body) return send(res, 400, { error: "לא הצלחתי לקרוא את ההודעה." });
 
@@ -872,6 +953,7 @@ async function handle(req, res) {
     return send(res, 200, { picture: await frameAhead(body.entry, Math.max(0, time)).promise });
   }
   if (p === "/api/after") return send(res, 200, await afterNow(String(body.id ?? "")));
+  if (p === "/api/sound-preview") return send(res, 200, await soundPreview(body));
   if (p === "/api/undo") return send(res, 200, await undoNote(String(body.id ?? "")));
   if (p === "/api/redo") return send(res, 200, await redoNote(String(body.id ?? "")));
   if (p === "/api/stop") {
@@ -949,10 +1031,19 @@ async function handle(req, res) {
     return send(res, 200, { ok: true, dir: settings.renderDir });
   }
   // Shows what a render note made, in Finder or Explorer: the copy if there is one, else the file in the project.
+  // Also takes a render's path in the project (from the "new render" message, History, or the bar over the player):
+  // the copy in the picked folder when Live Cut made one, else the file itself.
   if (p === "/api/reveal") {
-    const n = notes.find((x) => x.id === body.id);
-    const rel = n?.made?.[n.made.length - 1];
-    const file = n?.savedTo?.[n.savedTo.length - 1] ?? (rel && safeJoin(ROOT, rel));
+    let file = null;
+    if (typeof body.path === "string" && /(^|\/)renders\/[^/]+$/i.test(body.path)) {
+      const own = notes.find((x) => x.made?.includes(body.path));
+      const copy = own?.savedTo?.find((d) => path.basename(d) === path.basename(body.path));
+      file = (copy && (await stat(copy).catch(() => null)) && copy) || safeJoin(ROOT, body.path);
+    } else {
+      const n = notes.find((x) => x.id === body.id);
+      const rel = n?.made?.[n.made.length - 1];
+      file = n?.savedTo?.[n.savedTo.length - 1] ?? (rel && safeJoin(ROOT, rel));
+    }
     if (!file || !(await stat(file).catch(() => null))) return send(res, 200, { ok: false, error: "הקובץ כבר לא שם." });
     reveal(file);
     return send(res, 200, { ok: true });

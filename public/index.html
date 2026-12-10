@@ -70,12 +70,17 @@
           <button id="clearDoneBtn" class="btn sm" hidden title="מוריד מהטיימליין את כל התיקונים שבוצעו. הם נשארים בצ׳אט."></button>
           <span class="hint" dir="rtl">עצרו, סמנו בעיגול, וכתבו מה לשנות. ⌘Z / Ctrl+Z מבטל את העיגול האחרון.</span>
         </div>
+        <div id="editBar" class="editbar"></div>
         <div id="timeline" class="timeline">
-          <div id="ruler" class="ruler"></div>
-          <div id="lanes" class="lanes"></div>
-          <div id="rangeBand" class="range-band" hidden></div>
-          <div id="pins" class="pins"></div>
-          <div id="playhead" class="playhead"><i></i></div>
+          <div id="laneNames" class="lane-names" dir="rtl"></div>
+          <div id="tlArea" class="tl-area">
+            <div id="ruler" class="ruler"></div>
+            <div id="lanes" class="lanes"></div>
+            <div id="rangeBand" class="range-band" hidden></div>
+            <div id="pins" class="pins"></div>
+            <div id="playhead" class="playhead"><i></i></div>
+            <div id="dropLine" class="drop-line" hidden><span></span></div>
+          </div>
         </div>
       </section>
 
@@ -92,8 +97,11 @@
         <div id="outsideHint" class="long-hint" hidden></div>
         <form id="composer" class="composer">
           <div id="atChip" class="at-chip"></div>
+          <div id="attachRow" class="attach-row" hidden></div>
           <textarea id="input" rows="3" placeholder="מה לשנות כאן?" dir="rtl"></textarea>
           <div class="composer-row">
+            <button id="clipBtn" type="button" class="icon-btn" title="לצרף תמונה או קובץ כרפרנס (אפשר גם לגרור לכאן או להדביק)"></button>
+            <input id="fileIn" type="file" multiple hidden accept="image/*,video/*,audio/*,.pdf,.txt,.md">
             <span id="composerHint" class="hint"></span>
             <button id="stopBtn" type="button" class="btn ghost">עצור</button>
             <button id="sendBtn" type="submit" class="btn primary">שלח</button>

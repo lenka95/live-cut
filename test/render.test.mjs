@@ -48,8 +48,12 @@ test("quick fix, the frame command, the handoff and the memory reach the AI", as
 
 test("sound only: a fast render, then the sound is taken out", () => {
   const r = renderChoice({ quality: "delivery", size: "4k", format: "mp3", fps: 60, start: 2, end: 9.5 });
-  assert.equal(renderFlags(r), "--quality draft --start 2 --end 9.5");
+  assert.equal(renderFlags(r), "--quality draft --start 2 --end 9.5 -o renders/.live-cut-sound.mp4");
   assert.match(renderLine(r), /sound only, as a MP3 file \(just the part from 2s to 9.5s\)/);
   assert.match(renderLine(r), /libmp3lame -b:a 320k/);
   assert.match(renderLine(renderChoice({ format: "wav" })), /pcm_s16le -ar 48000/);
+  // Its own temporary video, and only that one is deleted: never a real render.
+  assert.match(renderFlags(r), /-o renders\/\.live-cut-sound\.mp4$/);
+  assert.match(renderLine(r), /delete renders\/\.live-cut-sound\.mp4 and nothing else/);
+  assert.doesNotMatch(renderLine(r), /delete the video you just rendered/);
 });

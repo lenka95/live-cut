@@ -53,6 +53,8 @@ const ICON = {
   plan: svg('<path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/>'),
   render: svg('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9.5v5l4.5-2.5z" fill="currentColor"/>'),
   check: svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
+  clip: svg('<path d="M20 11.5l-7.8 7.8a5 5 0 0 1-7.1-7.1l8.3-8.3a3.3 3.3 0 0 1 4.7 4.7l-8.3 8.3a1.7 1.7 0 0 1-2.4-2.4l7.6-7.6"/>'),
+  folder: svg('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>'),
   x: svg('<path d="M6 6l12 12M18 6L6 18"/>'),
   wait: svg('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>'),
   undo: svg('<path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>'),
@@ -106,6 +108,7 @@ function fmtCost(c) {
 
 // ---- helpers ----
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const isImage = (name) => /\.(png|jpe?g|webp|gif|avif|svg)$/i.test(name);
 const encPath = (p) => p.split("/").map(encodeURIComponent).join("/");
 function fmt(t) {
   if (!Number.isFinite(t)) t = 0;
@@ -132,13 +135,15 @@ const base = (p) => String(p).split("/").pop();
 // when it starts with an English word ("Claude, תגדיל את זה?"). Text with no Hebrew at all reads left to right.
 const HEB = /[\u0590-\u05FF]/;
 const dirOf = (t) => (HEB.test(String(t ?? "")) ? "rtl" : "ltr");
+// `action` can also be a list of [label, onClick] pairs, for more than one button.
 function toast(text, action, onAction, ms) {
   const el = $("toast");
-  el.innerHTML = `<span>${esc(text)}</span>${action ? `<button class="btn sm">${esc(action)}</button>` : ""}`;
+  const acts = Array.isArray(action) ? action : action ? [[action, onAction]] : [];
+  el.innerHTML = `<span>${esc(text)}</span>` + acts.map(([l]) => `<button class="btn sm">${esc(l)}</button>`).join("");
   el.classList.add("show");
-  if (action) el.querySelector("button").onclick = () => (onAction(), el.classList.remove("show"));
+  el.querySelectorAll("button").forEach((b, i) => (b.onclick = () => (acts[i][1](), el.classList.remove("show"))));
   clearTimeout(toast.timer);
-  toast.timer = setTimeout(() => el.classList.remove("show"), ms ?? (action ? 9000 : 3500));
+  toast.timer = setTimeout(() => el.classList.remove("show"), ms ?? (acts.length ? 9000 : 3500));
 }
 function flash(text) {
   const el = $("flash");
@@ -771,13 +776,19 @@ function when(ms) {
 
 // History: the renders made so far, newest first. Picking one plays it; the line above the player leads back.
 let histEl = null;
+/** Shows a render in Finder / Explorer: the copy in the picked folder if there is one. */
+async function revealFile(path) {
+  const r = await api("/api/reveal", { path });
+  if (r.error) toast(r.error);
+}
+
 function drawHistory() {
   const list = S.videos.filter((v) => v.kind === "render");
   const shown = S.allRenders ? list : list.slice(0, 8);
   histEl.innerHTML =
     `<div class="hist-title">היסטוריית רינדורים</div>` +
     shown
-      .map((v) => `<button type="button" class="hist-row ${S.source?.type === "file" && S.source.path === v.path ? "on" : ""}" data-path="${esc(v.path)}" title="${esc(v.path)}"><span class="hist-when">${esc(when(v.mtime))}</span><span class="hist-name" dir="ltr">${esc(base(v.path))}</span></button>`)
+      .map((v) => `<button type="button" class="hist-row ${S.source?.type === "file" && S.source.path === v.path ? "on" : ""}" data-path="${esc(v.path)}" title="${esc(v.path)}"><span class="hist-when">${esc(when(v.mtime))}</span><span class="hist-name" dir="ltr">${esc(base(v.path))}</span><span class="hist-reveal" data-reveal-path="${esc(v.path)}" title="הצג בתיקייה" role="button">${ICON.folder}</span></button>`)
       .join("") +
     (list.length > shown.length ? `<button type="button" class="hist-row more" data-more="1">עוד ${list.length - shown.length} ישנים יותר…</button>` : "");
   const r = $("histBtn")?.getBoundingClientRect();
@@ -794,6 +805,8 @@ function toggleHistory() {
       e.stopPropagation();
       const row = e.target.closest(".hist-row");
       if (!row) return;
+      const rv = e.target.closest("[data-reveal-path]");
+      if (rv) return revealFile(rv.dataset.revealPath);
       if (row.dataset.more) return (S.allRenders = true), drawHistory();
       closeHistory();
       setSource({ type: "file", path: row.dataset.path });
@@ -818,7 +831,9 @@ function renderStale() {
   const render = v.kind === "render";
   el.innerHTML =
     `<span>${render ? `צופה ברינדור (${esc(when(v.mtime))}). הוא לא מתעדכן אחרי תיקון.` : "זה קובץ וידאו מהתיקייה, לא הסרטון שעורכים."}</span>` +
+    (render ? `<button type="button" class="btn sm" id="revealNow">הצג בתיקייה</button>` : "") +
     `<button type="button" class="btn sm" id="goLive">חזרה לסרטון</button>`;
+  $("revealNow")?.addEventListener("click", () => revealFile(S.source.path));
   $("goLive").addEventListener("click", () => {
     const own = S.source.path.replace(/(^|\/)renders\/[^/]+$/i, "$1index.html");
     const entry = render && S.entries.includes(own) ? own : S.entries[0];
@@ -862,7 +877,71 @@ function renderPlayhead() {
   });
 }
 
+// ---- layers ----
+const MEDIA_KINDS = new Set(["video", "audio", "image"]);
+/** A layer's name as people read it: "S Open" → "Open". */
+// Video, sound and pictures go by their file's name (what you'd recognise); the rest by the composition's label.
+function clipName(c) {
+  if (c.timelineLabel) return String(c.timelineLabel);
+  if (c.assetUrl && MEDIA_KINDS.has(c.kind)) {
+    try {
+      const f = decodeURIComponent(new URL(c.assetUrl, location.href).pathname.split("/").pop());
+      if (f) return f.replace(/\.[a-z0-9]{2,4}$/i, "");
+    } catch {}
+  }
+  return String(c.label || c.id || c.tagName || "");
+}
+/** Blocks that overlap go on a second row of the same kind (at most `max` rows; the rest share the last one). */
+function stack(blocks, max = 2) {
+  const rows = [];
+  for (const b of [...blocks].sort((x, y) => x.start - y.start)) {
+    let row = rows.find((r) => r.end <= b.start + 0.01);
+    if (!row) row = rows.length < max ? (rows.push({ end: 0, blocks: [] }), rows[rows.length - 1]) : rows[rows.length - 1];
+    row.blocks.push(b);
+    row.end = Math.max(row.end, b.start + b.duration);
+  }
+  return rows.map((r) => r.blocks);
+}
+function laneRows(dur) {
+  const rows = [];
+  if (S.source?.type === "file") {
+    if (dur > 0) rows.push({ kind: "video", name: "הקובץ", blocks: [{ start: 0, duration: dur, name: base(S.source.path) }] });
+    return { rows };
+  }
+  const clips = S.clips.filter((c) => c.duration > 0).map((c) => ({ ...c, name: clipName(c) }));
+  if (S.allLayers) {
+    // Everything, one row per track, as the composition has it.
+    const byTrack = new Map();
+    for (const c of clips) (byTrack.get(c.track ?? 0) ?? byTrack.set(c.track ?? 0, []).get(c.track ?? 0)).push(c);
+    for (const k of [...byTrack.keys()].sort((a, b) => a - b)) {
+      const list = byTrack.get(k);
+      const kind = list.every((c) => c.kind === "audio") ? "sound" : list.some((c) => c.kind === "video" || c.kind === "image") ? "video" : "scene";
+      rows.push({ kind, name: list[0].name, blocks: list });
+    }
+    return { rows };
+  }
+  const full = (c) => c.start <= 0.05 && c.start + c.duration >= dur * 0.97;
+  const scenes = S.scenes.length ? S.scenes.map((x) => ({ ...x, name: clipName(x), kind: "element", scene: true })) : clips.filter((c) => !full(c) && !MEDIA_KINDS.has(c.kind));
+  const add = (kind, name, list) => stack(list).forEach((blocks, i) => rows.push({ kind, name: i ? "" : name, blocks }));
+  if (scenes.length) add("scene", S.scenes.length ? "סצנות" : "גרפיקה", scenes);
+  add("video", "וידאו", clips.filter((c) => !full(c) && (c.kind === "video" || c.kind === "image")));
+  add("sound", "סאונד", clips.filter((c) => !full(c) && c.kind === "audio"));
+  const bg = clips.filter(full);
+  if (bg.length) {
+    // The main footage first, then music, then the rest.
+    const order = (c) => (c.kind === "video" ? 0 : c.kind === "audio" ? 1 : 2);
+    const names = [...new Set(bg.sort((a, b) => order(a) - order(b) || a.track - b.track).map((c) => c.name))];
+    const label = names.slice(0, 4).join(" · ") + (names.length > 4 ? ` · ועוד ${names.length - 4}` : "");
+    rows.push({ kind: "bg", name: "כל הסרטון", blocks: [{ start: 0, duration: dur, name: label, title: names.join(", ") }] });
+  }
+  return { rows };
+}
+function blockHtml(c) {
+  return `<div class="block" data-start="${c.start}" data-dur="${c.duration}" style="left:${pct(c.start)};width:calc(${pct(c.duration)} - 2px)" title="${esc(c.title ?? c.name)} · ${fmt(c.start)}–${fmt(c.start + c.duration)}">${esc(c.name)}</div>`;
+}
+
 function renderTimeline() {
+  renderEditBar();
   renderRange();
   const dur = S.dur || 0;
   // Ruler
@@ -872,24 +951,11 @@ function renderTimeline() {
   if (dur > 0) for (let t = 0; t < dur; t += tick) ruler += `<span style="left:${pct(t)}">${fmt(t).replace(/\.0$/, "")}</span>`;
   $("ruler").innerHTML = ruler;
 
-  // Lanes: the scenes, then what's in them, as the composition itself describes it.
-  const lanes = [];
-  const block = (c, label) =>
-    `<div class="block" data-start="${c.start}" data-dur="${c.duration}" style="left:${pct(c.start)};width:calc(${pct(c.duration)} - 2px)" title="${esc(label)} · ${fmt(c.start)}–${fmt(c.start + c.duration)}">${esc(label)}</div>`;
-  if (S.source?.type === "live") {
-    if (S.scenes.length) lanes.push(`<div class="lane scenes">${S.scenes.map((s) => block(s, s.label || s.id)).join("")}</div>`);
-    const byTrack = new Map();
-    for (const c of S.clips) {
-      if (!(c.duration > 0)) continue;
-      const k = c.track ?? 0;
-      if (!byTrack.has(k)) byTrack.set(k, []);
-      byTrack.get(k).push(c);
-    }
-    const tracks = [...byTrack.keys()].sort((a, b) => a - b).slice(0, S.scenes.length ? 3 : 4);
-    for (const k of tracks) lanes.push(`<div class="lane">${byTrack.get(k).map((c) => block(c, c.label || c.id || c.tagName)).join("")}</div>`);
-  } else if (S.source?.type === "file" && dur > 0) {
-    lanes.push(`<div class="lane scenes">${block({ start: 0, duration: dur }, base(S.source.path))}</div>`);
-  }
+  // Lanes: one row per kind (scenes, video, sound), and the layers that run the whole video folded into one row.
+  const { rows } = laneRows(dur);
+  const lanes = rows.map((r) => `<div class="lane k-${r.kind}">${r.blocks.map(blockHtml).join("")}</div>`);
+  $("laneNames").innerHTML = rows.map((r) => `<div title="${esc(r.name)}">${esc(r.name)}</div>`).join("");
+  $("timeline").classList.toggle("all", !!S.allLayers);
   $("lanes").innerHTML = lanes.join("");
   renderPins();
   renderPlayhead();
@@ -1150,11 +1216,11 @@ function notesArrived() {
 (() => {
   const tl = $("timeline");
   const at = (e) => {
-    const r = tl.getBoundingClientRect();
+    const r = $("tlArea").getBoundingClientRect();
     return ((e.clientX - r.left) / r.width) * (S.dur || 0);
   };
   tl.addEventListener("pointerdown", (e) => {
-    if (!S.dur) return;
+    if (!S.dur || e.target.closest(".lane-names")) return;
     pause();
     S.dragging = true;
     tl.setPointerCapture(e.pointerId);
@@ -1171,6 +1237,209 @@ function notesArrived() {
   };
   tl.addEventListener("pointerup", end);
   tl.addEventListener("pointercancel", end);
+})();
+
+// Over the timeline: "Fix sound" and the switch between the tidy layers and all of them.
+function renderEditBar() {
+  const bar = $("editBar");
+  const live = S.source?.type === "live" && S.dur > 0;
+  bar.hidden = !live;
+  if (!live) return;
+  bar.innerHTML =
+    `<span class="spacer"></span>` +
+    `<button type="button" class="btn sm" id="soundBtn">${ICON.sound.replace("<svg", '<svg width="14" height="14"')}תקן סאונד</button>` +
+    `<button type="button" class="btn sm ${S.allLayers ? "on" : ""}" id="allBtn" title="${S.allLayers ? "חזרה לתצוגה המסודרת" : "כל שכבה בשורה משלה, כמו בקוד"}">${S.allLayers ? "שכבות מסודרות" : "כל השכבות"}</button>`;
+  $("soundBtn").onclick = openSound;
+  $("allBtn").onclick = () => ((S.allLayers = !S.allLayers), renderTimeline(), renderEditBar());
+}
+
+// ---- fix sound ----
+/** The voice: the longest video (or sound) in the composition that isn't music, as a path in the project. */
+function voiceClip() {
+  const list = S.clips.filter((c) => (c.kind === "video" || c.kind === "audio") && c.timelineRole !== "music" && !/music|sfx|fx\d/i.test(`${c.id} ${c.assetUrl}`) && c.assetUrl);
+  list.sort((a, b) => b.duration - a.duration || (a.track ?? 0) - (b.track ?? 0));
+  const c = list[0];
+  if (!c) return null;
+  try {
+    const p = decodeURIComponent(new URL(c.assetUrl, location.href).pathname);
+    return p.startsWith("/p/") ? { id: c.id, name: clipName(c), src: p.slice(3) } : null;
+  } catch {
+    return null;
+  }
+}
+const SOUND = [
+  ["clean", "ניקוי הקול", "רעש רקע, רחש, זמזום"],
+  ["level", "השוואת עוצמה", "קול אחיד, ברמה של אינסטגרם"],
+  ["duck", "מוזיקה נמוכה מתחת לדיבור", "המוזיקה יורדת כשמדברים ועולה בהפסקות"],
+  ["deess", "ריכוך של ס' ושׁ' חדות", ""],
+];
+function openSound() {
+  pause();
+  const v = voiceClip();
+  let opts;
+  try {
+    opts = JSON.parse(localStorage.getItem("lc-sound") || "null");
+  } catch {}
+  if (!Array.isArray(opts)) opts = ["clean", "level", "duck"];
+  let dlg = $("soundDlg");
+  if (!dlg) {
+    dlg = document.createElement("div");
+    dlg.id = "soundDlg";
+    dlg.className = "help";
+    document.body.appendChild(dlg);
+    dlg.addEventListener("click", (e) => e.target === dlg && closeSound());
+    document.addEventListener("keydown", (e) => e.key === "Escape" && !dlg.hidden && closeSound());
+  }
+  const player = new Audio();
+  const closeSound = () => (player.pause(), (dlg.hidden = true));
+  dlg.innerHTML =
+    `<div class="help-card render-card sound-card" role="dialog" aria-label="תקן סאונד">` +
+    `<h2>תקן סאונד</h2>` +
+    (v ? `<p class="rg-hint">הקול מגיע מ-<bdi dir="ltr">${esc(v.src)}</bdi>. הקובץ המקורי לא משתנה.</p>` : `<p class="rg-hint">לא מצאתי וידאו או קול בסרטון הזה.</p>`) +
+    SOUND.map(([id, name, hint]) => `<label class="chk"><input type="checkbox" data-opt="${id}" ${opts.includes(id) ? "checked" : ""}><span>${name}${hint ? `<small>${hint}</small>` : ""}</span></label>`).join("") +
+    `<div class="listen"><button type="button" class="btn sm" id="sndTry">האזנה ל-8 שניות מ-${fmt(S.t)}</button><span id="sndAB" hidden><button type="button" class="btn sm" data-ab="before">לפני</button><button type="button" class="btn sm" data-ab="after">אחרי</button></span><span class="rg-hint" id="sndMsg"></span></div>` +
+    `<p class="rg-hint">"מוזיקה נמוכה מתחת לדיבור" לא נשמעת בהאזנה, רק בסרטון עצמו.</p>` +
+    `<div class="row"><button type="button" class="btn primary" id="sndGo" ${v ? "" : "disabled"}>תקן</button><button type="button" class="btn ghost" id="sndCancel">ביטול</button></div>` +
+    `</div>`;
+  dlg.hidden = false;
+  const picked = () => [...dlg.querySelectorAll("[data-opt]")].filter((x) => x.checked).map((x) => x.dataset.opt);
+  let clips = null;
+  dlg.querySelectorAll("[data-opt]").forEach((x) => x.addEventListener("change", () => ((clips = null), ($("sndAB").hidden = true))));
+  const play = (which) => {
+    dlg.querySelectorAll("[data-ab]").forEach((b) => b.classList.toggle("on", b.dataset.ab === which));
+    const t = player.currentTime;
+    player.src = `/p/${encPath(clips[which])}`;
+    player.addEventListener("loadedmetadata", () => ((player.currentTime = t || 0), player.play()), { once: true });
+  };
+  $("sndTry").onclick = async () => {
+    if (!v) return;
+    $("sndMsg").textContent = "מכין דוגמה…";
+    const r = await api("/api/sound-preview", { src: v.src, opts: picked(), at: Math.max(0, S.t - (v.start ?? 0)) });
+    $("sndMsg").textContent = r.error ?? "";
+    if (r.error) return;
+    clips = r;
+    $("sndAB").hidden = false;
+    player.currentTime = 0;
+    play("after");
+  };
+  dlg.querySelectorAll("[data-ab]").forEach((b) => (b.onclick = () => clips && play(b.dataset.ab)));
+  $("sndCancel").onclick = closeSound;
+  $("sndGo").onclick = () => {
+    const o = picked();
+    if (!o.length) return ($("sndMsg").textContent = "בחרו לפחות דבר אחד");
+    try {
+      localStorage.setItem("lc-sound", JSON.stringify(o));
+    } catch {}
+    closeSound();
+    const names = SOUND.filter(([id]) => o.includes(id)).map(([, n]) => n);
+    void sendNote(`תקן סאונד: ${names.join(", ")}`, { anyMoment: true, edit: { kind: "sound", opts: o, src: v.src, id: v.id } });
+  };
+}
+
+// ---- files dragged in ----
+// On the timeline or the player: the file goes into the project's assets, at that second. On the note box (or
+// pasted, or from the paperclip): it's a reference for the AI. Either way it's sent with the next note.
+S.files = [];
+async function upload(file, kind, at = null) {
+  const item = { name: file.name || "image.png", kind, at, up: true, local: isImage(file.name || ".png") ? URL.createObjectURL(file) : null };
+  S.files.push(item);
+  renderAttach();
+  try {
+    const r = await fetch(`/api/upload?kind=${kind}&name=${encodeURIComponent(item.name)}`, { method: "POST", headers: { "x-lite-token": TOKEN }, body: file }).then((x) => x.json());
+    if (r.error) throw new Error(r.error);
+    Object.assign(item, { path: r.path, name: r.name, up: false });
+  } catch (e) {
+    S.files = S.files.filter((f) => f !== item);
+    toast(e.message && !/fetch/i.test(e.message) ? e.message : `${item.name} לא עלה. נסו שוב.`);
+  }
+  renderAttach();
+  return item;
+}
+function renderAttach() {
+  const row = $("attachRow");
+  row.hidden = !S.files.length;
+  row.innerHTML = S.files
+    .map(
+      (f, i) =>
+        `<span class="att ${f.up ? "up" : ""}" title="${esc(f.kind === "asset" ? `ייכנס לסרטון${f.at != null ? ` ב-${fmt(f.at)}` : ""}` : "רפרנס ל-AI")}">` +
+        (f.local || (f.path && isImage(f.path)) ? `<img src="${f.local ?? `/p/${encPath(f.path)}`}" alt="">` : `<span>${ICON.clip.replace("<svg", '<svg width="16" height="16"')}</span>`) +
+        `<span class="nm">${esc(f.name)}</span>${f.kind === "asset" ? `<span class="at">${f.at != null ? fmt(f.at) : "לסרטון"}</span>` : ""}` +
+        `<button type="button" data-rm="${i}" aria-label="הסר">×</button></span>`,
+    )
+    .join("");
+  row.querySelectorAll("[data-rm]").forEach((b) => (b.onclick = () => (S.files.splice(Number(b.dataset.rm), 1), renderAttach())));
+}
+const dragFiles = (e) => [...(e.dataTransfer?.types ?? [])].includes("Files");
+// A file dropped anywhere else must not open in the tab and close Live Cut.
+addEventListener("dragover", (e) => dragFiles(e) && e.preventDefault());
+addEventListener("drop", (e) => dragFiles(e) && e.preventDefault());
+(() => {
+  const tl = $("timeline");
+  const line = $("dropLine");
+  const atX = (e) => {
+    const r = $("tlArea").getBoundingClientRect();
+    return Math.max(0, Math.min(S.dur, ((e.clientX - r.left) / r.width) * S.dur));
+  };
+  const snapT = (t) => (Math.abs(t - S.t) < S.dur * 0.012 ? S.t : Math.round(t * 10) / 10);
+  const over = (zone, getT) => (e) => {
+    if (!dragFiles(e) || S.source?.type !== "live") return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+    zone.classList.add("dropping");
+    const t = getT(e);
+    line.hidden = false;
+    line.style.left = pct(t);
+    line.firstChild.textContent = `ייכנס ב-${fmt(t)}`;
+  };
+  const leave = (zone) => () => (zone.classList.remove("dropping"), (line.hidden = true));
+  const drop = (zone, getT) => (e) => {
+    if (!dragFiles(e) || S.source?.type !== "live") return;
+    e.preventDefault();
+    e.stopPropagation();
+    leave(zone)();
+    const t = getT(e);
+    const files = [...e.dataTransfer.files];
+    pause();
+    seek(t);
+    for (const f of files) void upload(f, "asset", t);
+    // A start for the note, saying what and where; the rest is theirs to write.
+    const inp = $("input");
+    if (!inp.value.trim()) inp.value = `הוספתי את ${files.map((f) => f.name).join(", ")} ב-${fmt(t)}: `;
+    inp.focus();
+    inp.setSelectionRange(inp.value.length, inp.value.length);
+    inputDir();
+  };
+  const tT = (e) => snapT(atX(e));
+  tl.addEventListener("dragover", over(tl, tT));
+  tl.addEventListener("dragleave", leave(tl));
+  tl.addEventListener("drop", drop(tl, tT));
+  // On the player: at the second it's on.
+  const v = $("viewer");
+  v.addEventListener("dragover", over(v, () => S.t));
+  v.addEventListener("dragleave", leave(v));
+  v.addEventListener("drop", drop(v, () => S.t));
+  // The note box: references.
+  const box = $("composer");
+  box.addEventListener("dragover", (e) => dragFiles(e) && (e.preventDefault(), box.classList.add("dropping")));
+  box.addEventListener("dragleave", () => box.classList.remove("dropping"));
+  box.addEventListener("drop", (e) => {
+    if (!dragFiles(e)) return;
+    e.preventDefault();
+    box.classList.remove("dropping");
+    for (const f of e.dataTransfer.files) void upload(f, "ref");
+  });
+  $("input").addEventListener("paste", (e) => {
+    const files = [...(e.clipboardData?.files ?? [])];
+    if (!files.length) return;
+    e.preventDefault();
+    for (const f of files) void upload(f, "ref");
+  });
+  $("clipBtn").innerHTML = ICON.clip;
+  $("clipBtn").onclick = () => $("fileIn").click();
+  $("fileIn").onchange = () => {
+    for (const f of $("fileIn").files) void upload(f, "ref");
+    $("fileIn").value = "";
+  };
 })();
 
 // ---- what Claude is doing ----
@@ -1442,7 +1711,10 @@ function renderChat() {
         acts.push(`<button class="btn sm" data-unclear="${n.id}" title="מחזיר את הסימון של התיקון הזה לטיימליין">${small(ICON.undo)}החזר לטיימליין</button>`);
       if (n.undone && n.redo) acts.push(`<button class="btn sm" data-redo="${n.id}" ${S.run.active ? "disabled" : ""}>${small(ICON.redo)}החזר את השינוי</button>`);
       const actions = acts.length ? `<div class="note-actions">${acts.join("")}</div>` : "";
-      return `<div class="msg me ${n.status === "failed" ? "failed" : ""} ${n.undone ? "undone" : ""}" data-msg="${n.id}">${where}${pic}<div class="text" dir="${dirOf(n.text)}">${esc(n.text)}</div><div class="state"><span class="ic" style="width:13px;height:13px;display:inline-grid">${icon.replace("<svg", '<svg width="13" height="13"')}</span>${state}${n.undone ? "" : cost}</div>${actions}</div>`;
+      const atts = n.attach?.length
+        ? `<div class="atts">${n.attach.map((a) => (isImage(a.path) ? `<img src="/p/${encPath(a.path)}" alt="" title="${esc(a.path)}">` : `<span title="${esc(a.path)}">${esc(base(a.path))}</span>`)).join("")}</div>`
+        : "";
+      return `<div class="msg me ${n.status === "failed" ? "failed" : ""} ${n.undone ? "undone" : ""}" data-msg="${n.id}">${where}${pic}<div class="text" dir="${dirOf(n.text)}">${esc(n.text)}</div>${atts}<div class="state"><span class="ic" style="width:13px;height:13px;display:inline-grid">${icon.replace("<svg", '<svg width="13" height="13"')}</span>${state}${n.undone ? "" : cost}</div>${actions}</div>`;
     })
     .join("");
   box.querySelectorAll("[data-seek]").forEach((el) =>
@@ -1793,12 +2065,16 @@ function renderLong() {
 S.handoffSeen = new Set();
 S.handoffReady = false; // the first list of notes is history, not news
 // ---- sending ----
-async function sendNote(text, { anyMoment = false, render = null } = {}) {
+async function sendNote(text, { anyMoment = false, render = null, edit = null } = {}) {
   text = text.trim();
-  if (!text) return;
+  if (!text && !(S.files.some((f) => f.path) && !edit && !render)) return;
+  if (S.files.some((f) => f.up)) return toast("רגע, הקבצים עוד עולים.");
   if (S.playing) pause();
   const body = { text };
   if (render) body.render = render;
+  if (edit) body.edit = edit;
+  const files = S.files.filter((f) => f.path);
+  if (files.length) body.attach = files.map(({ path, at, kind }) => ({ path, at, kind }));
   const circled = !anyMoment && S.attach && S.marks.length > 0;
   if (!anyMoment && S.attach && S.source && S.dur > 0) {
     body.time = Math.round(S.t * 1000) / 1000;
@@ -1820,6 +2096,7 @@ async function sendNote(text, { anyMoment = false, render = null } = {}) {
   }
   S.chatToBottom = true;
   const r = await api("/api/note", body);
+  if (!r.error && files.length) (S.files = S.files.filter((f) => !files.includes(f))), renderAttach();
   if (r.error) toast(r.error);
   // The circle stays on the frame while the AI works, so you see the change land in it.
   else if (circled) showMarks(S.marks, S.marksAt);
@@ -2220,7 +2497,7 @@ function connect() {
       S.source = S.entries.length ? { type: "live", entry: S.entries[0] } : { type: "file", path: (S.videos.find((v) => v.kind === "render") ?? S.videos[0]).path };
       mountSource({ keepTime: false });
     } else if (fresh && (fresh.kind === "render" || !S.entries.length) && !(S.source?.type === "file" && S.source.path === fresh.path)) {
-      toast(`רינדור חדש: ${base(fresh.path)}`, "צפו בו", () => setSource({ type: "file", path: fresh.path }), 30000);
+      toast(`רינדור חדש: ${base(fresh.path)}`, [["צפו בו", () => setSource({ type: "file", path: fresh.path })], ["הצג בתיקייה", () => revealFile(fresh.path)]], null, 30000);
     } else if (fresh && S.source?.type === "file" && S.source.path === fresh.path) {
       mountSource();
       flash("הרינדור עודכן");

@@ -574,6 +574,9 @@ textarea:focus { border-color: rgba(255, 255, 255, 0.3); }
 .hist-row:hover, .hist-row.on { background: rgba(255, 255, 255, 0.08); }
 .hist-when { flex: none; color: var(--muted); font-size: 12px; white-space: nowrap; }
 .hist-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.hist-reveal { flex: none; display: inline-grid; place-items: center; width: 26px; height: 26px; margin: -5px 0; border-radius: 6px; color: var(--muted); align-self: center; }
+.hist-reveal svg { width: 15px; height: 15px; }
+.hist-reveal:hover { color: var(--text); background: rgba(255, 255, 255, 0.12); }
 .hist-row.more { color: var(--muted); font-size: 12px; }
 
 /* Zoom on the frame. */
@@ -593,3 +596,38 @@ textarea:focus { border-color: rgba(255, 255, 255, 0.3); }
 /* Before / after: a way back to the video that can't be missed. */
 .cmp-x { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 3; display: inline-flex; align-items: center; gap: 6px; font: inherit; font-size: 13px; padding: 6px 14px; border-radius: 999px; border: 0; background: var(--white); color: #000; cursor: pointer; direction: rtl; }
 .cmp-x:hover { background: #dcdcdc; }
+
+/* ---- layers: one row per kind, a name on the left, the whole-video layers folded into one row ---- */
+.timeline { --gut: 74px; height: auto; min-height: 132px; padding-bottom: 6px; }
+.tl-area { position: relative; margin-left: var(--gut); min-height: 126px; }
+.lane-names { position: absolute; left: 0; top: 30px; width: var(--gut); padding-left: 8px; }
+.lane-names div { height: 20px; margin-bottom: 4px; font-size: 11px; color: var(--faint); line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+.lanes { position: relative; top: 30px; bottom: auto; padding-bottom: 30px; }
+.timeline.all .lanes { max-height: 260px; overflow-y: auto; }
+.timeline.all .lane-names { max-height: 260px; overflow: hidden; }
+.lane.k-scene .block { background: rgba(167, 139, 250, 0.22); border-color: rgba(167, 139, 250, 0.4); color: var(--text); }
+.lane.k-video .block { background: rgba(45, 212, 191, 0.18); border-color: rgba(45, 212, 191, 0.38); color: var(--text); }
+.lane.k-sound .block { background: rgba(250, 204, 21, 0.16); border-color: rgba(250, 204, 21, 0.36); color: var(--text); }
+.lane.k-bg .block { background: rgba(255, 255, 255, 0.04); border-style: dashed; color: var(--faint); }
+.editbar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; direction: rtl; min-height: 30px; }
+.editbar .spacer { flex: 1; }
+.sound-card .chk { display: flex; gap: 10px; align-items: flex-start; padding: 7px 0; cursor: pointer; }
+.sound-card .chk small { display: block; color: var(--faint); font-size: 12px; }
+.sound-card .listen { display: flex; gap: 6px; align-items: center; margin-top: 10px; flex-wrap: wrap; }
+.sound-card .listen .on { border-color: var(--ok); color: var(--ok); }
+
+/* ---- files dragged in ---- */
+.drop-line { position: absolute; top: 0; bottom: 0; width: 0; border-left: 2px dashed var(--ok); pointer-events: none; z-index: 5; }
+.drop-line span { position: absolute; top: 2px; left: 6px; background: var(--ok); color: #000; font-size: 11px; padding: 1px 6px; border-radius: 6px; white-space: nowrap; direction: rtl; }
+.timeline.dropping, .composer.dropping { box-shadow: 0 0 0 2px var(--ok); }
+.attach-row { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 0; }
+.attach-row[hidden] { display: none; }
+.att { position: relative; display: inline-flex; align-items: center; gap: 6px; max-width: 180px; height: 44px; padding: 0 8px 0 4px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); font-size: 11px; color: var(--muted); }
+.att img { width: 36px; height: 36px; object-fit: cover; border-radius: 5px; flex: none; }
+.att .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: ltr; }
+.att .at { color: var(--ok); white-space: nowrap; }
+.att button { position: absolute; top: -6px; left: -6px; width: 18px; height: 18px; border-radius: 50%; border: 0; background: var(--white); color: #000; font-size: 12px; line-height: 18px; padding: 0; cursor: pointer; }
+.att.up { opacity: .6; }
+.msg .atts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.msg .atts img { width: 54px; height: 54px; object-fit: cover; border-radius: 6px; border: 1px solid var(--line); }
+.msg .atts span { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 6px; padding: 2px 6px; direction: ltr; }
