@@ -30,6 +30,8 @@ The window is in Hebrew, right to left. (חלון בעברית, מימין לש�
 10. **Keep the chat fast.** Every fix is a quick one: the AI makes the change and stops, since you see the result yourself. It checks its own work only when there's a reason (or you ask), and says why. When a fix runs past a minute, the window says what is taking the time. When the AI does check, it gets a frame from the window in about a second instead of running a slow snapshot. You can pick Claude's model per note (Opus, Sonnet, Haiku). And when a conversation gets long, the window offers a new one that starts from a summary the old one writes (`.live-cut/memory.md`).
 11. **More room for the video.** The panel button in the top bar puts the AI's steps away and brings them back.
 12. **What it costs, only if you ask:** a closed "how much does it cost?" box shows how much of your Claude plan's limit you've used. On a Claude plan nothing extra is charged.
+13. **A file list you can read.** Next to "live view", the list of video files is sorted into what was rendered (newest first, older ones folded away), the footage your video plays, and other files. Folders named like a backup or an old copy are left out.
+14. **One editor at a time.** If something else is changing the folder while you write (another Claude conversation, usually), the window says so and holds your note until it stops, so two editors don't overwrite each other; "Send anyway" skips the wait. And a Claude conversation that was opened in another folder but has been working in this one shows up in the conversation list, so your notes can continue it with everything it knows.
 
 It runs on your own computer, with your own Claude Code subscription, or with OpenCode and its free models.
 

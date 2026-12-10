@@ -66,6 +66,7 @@ const ICON = {
 
 // ---- state ----
 const S = {
+  outside: { busy: false, files: [] },
   folder: "", entries: [], entryInfo: {}, videos: [], sessions: [],
   session: { id: null, title: "", events: [], lastTs: null, pinned: false },
   run: { active: null, last: null, claude: true },
@@ -630,6 +631,9 @@ function insideCircle(box) {
   return [...new Set([...hits.entries()].sort((a, b) => b[1] - a[1] || area(a[0]) - area(b[0])).slice(0, 6).map(([el]) => describe(el)))];
 }
 
+const RENDERS_SHOWN = 5;
+const MORE_RENDERS = ":more-renders";
+
 // ======================================================================
 // Rendering the screen
 // ======================================================================
@@ -648,16 +652,43 @@ function renderSources() {
   }
   if (S.videos.length) {
     const on = S.source?.type === "file";
+    const of = (kind) => S.videos.filter((v) => (v.kind ?? "other") === kind);
+    const renders = of("render");
+    const names = S.videos.map((v) => v.path.split("/").pop());
+    // Just the file's name, and its folder too only when two files share that name.
+    const label = (v) => {
+      const parts = v.path.split("/");
+      const name = parts.pop();
+      return names.filter((n) => n === name).length > 1 && parts.length ? `${parts.pop()}/${name}` : name;
+    };
+    const opt = (v, when) =>
+      `<option value="${esc(v.path)}" title="${esc(v.path)}" ${on && S.source.path === v.path ? "selected" : ""}>${esc(label(v))}${when ? ` · ${ago(v.mtime)}` : ""}</option>`;
+    const group = (title, list, when) => (list.length ? `<optgroup label="${title}">${list.map((v) => opt(v, when)).join("")}</optgroup>` : "");
+    const picked = on ? renders.findIndex((v) => v.path === S.source.path) : -1;
+    const shown = S.allRenders || renders.length <= RENDERS_SHOWN + 1 ? renders.length : Math.max(RENDERS_SHOWN, picked + 1);
+    const older = renders.length - shown;
+    const count = (n) => (n === 1 ? "קובץ אחד" : `${n} קבצים`);
+    const head = on ? "" : `<option value="">${renders.length ? count(renders.length) : count(S.videos.length)}</option>`;
     parts.push(
-      `<label class="chip ${on ? "on" : ""}">${on ? "" : "רינדורים: "}<select id="videoPick">${on ? "" : `<option value="">${S.videos.length === 1 ? "קובץ אחד" : `${S.videos.length} קבצים`}</option>`}${S.videos
-        .map((v) => `<option value="${esc(v.path)}" ${on && S.source.path === v.path ? "selected" : ""}>${esc(v.path)} · ${ago(v.mtime)}</option>`)
-        .join("")}</select></label>`,
+      `<label class="chip ${on ? "on" : ""}" title="${on ? esc(S.source.path) : ""}">${on ? "" : renders.length ? "רינדורים: " : "חומרי גלם: "}<select id="videoPick">${head}` +
+        (renders.length
+          ? `<optgroup label="רינדורים">${renders.slice(0, shown).map((v) => opt(v, true)).join("")}${older > 0 ? `<option value="${MORE_RENDERS}">עוד ${older} רינדורים ישנים יותר…</option>` : ""}</optgroup>`
+          : "") +
+        group("חומרי גלם בסרטון", of("source")) +
+        group("קבצים אחרים", of("other")) +
+        `</select></label>`,
     );
   }
   el.innerHTML = parts.join("");
   el.querySelector("[data-live]")?.addEventListener("click", (e) => setSource({ type: "live", entry: e.currentTarget.dataset.live }));
   $("entryPick")?.addEventListener("change", (e) => setSource({ type: "live", entry: e.target.value }));
-  $("videoPick")?.addEventListener("change", (e) => e.target.value && setSource({ type: "file", path: e.target.value }));
+  $("videoPick")?.addEventListener("change", (e) => {
+    if (e.target.value === MORE_RENDERS) {
+      S.allRenders = true;
+      renderSources();
+      $("videoPick")?.focus();
+    } else if (e.target.value) setSource({ type: "file", path: e.target.value });
+  });
 }
 
 function setSource(src) {
@@ -1470,15 +1501,31 @@ function renderComposer() {
   let hint = "";
   if (!S.run.claude) hint = "לא נמצא AI במחשב הזה (Claude Code או OpenCode).";
   else if (busy) hint = `${aiName()} עובד. הערות חדשות נשלחות ברגע שהוא מסיים.`;
+  else if (S.waiting === "outside" && S.outside.busy) hint = "ההערות נשלחות כשהעריכה מבחוץ נגמרת.";
   else if (S.waiting) hint = `${aiName()} עסוק בטרמינל. ההערות נשלחות כשהוא מסיים.`;
   else if (!S.session.id) hint = `זה יפתח שיחה חדשה עם ${aiName()} בתיקייה הזאת.`;
   $("composerHint").textContent = hint;
 }
 
+// Someone else is editing this folder right now (another Claude conversation, most likely): say so, and hold notes.
+function renderOutside() {
+  const el = $("outsideHint");
+  const on = !!S.outside?.busy && !S.run.active;
+  el.hidden = !on;
+  if (!on) return;
+  const held = S.notes.filter((n) => n.status === "queued").length;
+  const files = (S.outside.files ?? []).map((f) => f.split("/").pop()).slice(-2);
+  el.innerHTML =
+    `<span><b>משהו אחר עורך את התיקייה הזאת עכשיו</b>, כנראה שיחה אחרת של Claude${files.length ? ` (<span dir="ltr">${files.map(esc).join(", ")}</span>)` : ""}. ` +
+    `${held ? (held === 1 ? "ההערה שלך תישלח" : "ההערות שלך יישלחו") : "הערה שתכתבו תישלח"} כשהעריכה נגמרת, כדי ששני עורכים לא ידרסו זה את זה.</span>` +
+    (held ? `<span class="acts"><button type="button" class="btn sm ghost" id="outsideGo">שלח בכל זאת</button></span>` : "");
+  $("outsideGo")?.addEventListener("click", () => api("/api/send-now", {}));
+}
+
 function renderSessionPick() {
   const sel = $("sessionPick");
   const opts = S.sessions.map(
-    (s) => `<option value="${esc(s.agent)}:${esc(s.id)}" ${s.id === S.session.id ? "selected" : ""}>${s.agent === "opencode" ? "OpenCode · " : ""}${esc(s.title.length > 46 ? s.title.slice(0, 45) + "…" : s.title)} · ${ago(s.mtime)}</option>`,
+    (s) => `<option value="${esc(s.agent)}:${esc(s.id)}" ${s.id === S.session.id ? "selected" : ""}>${s.agent === "opencode" ? "OpenCode · " : ""}${esc(s.title.length > 46 ? s.title.slice(0, 45) + "…" : s.title)} · ${ago(s.mtime)}${s.elsewhere ? " · נפתחה בתיקייה אחרת" : ""}</option>`,
   );
   if (S.session.id && !S.sessions.some((s) => s.id === S.session.id)) opts.unshift(`<option value="${esc(S.session.agent)}:${esc(S.session.id)}" selected>${esc(S.session.title || "השיחה הזאת")}</option>`);
   if (!S.session.id) opts.unshift(`<option value="" selected>שיחה חדשה</option>`);
@@ -1825,15 +1872,17 @@ async function load() {
   S.sessions = st.sessions;
   S.session = st.session;
   S.run = st.run;
+  S.outside = st.outside ?? { busy: false, files: [] };
   S.notes = st.notes;
   for (const n of S.notes) if (n.handoff && n.status === "done") S.handoffSeen.add(n.id);
   S.handoffReady = true;
   renderLong();
+  renderOutside();
   atAi = new Set(S.notes.filter((n) => n.status === "sent").map((n) => n.id));
   S.settings = st.settings ?? S.settings;
   S.chatToBottom = true;
   if (!S.source || (S.source.type === "live" && !S.entries.includes(S.source.entry)) || (S.source.type === "file" && !S.videos.some((v) => v.path === S.source.path))) {
-    S.source = S.entries.length ? { type: "live", entry: S.entries[0] } : S.videos.length ? { type: "file", path: S.videos[0].path } : null;
+    S.source = S.entries.length ? { type: "live", entry: S.entries[0] } : S.videos.length ? { type: "file", path: (S.videos.find((v) => v.kind === "render") ?? S.videos[0]).path } : null;
     mountSource({ keepTime: false });
   } else renderSources();
   renderSessionPick();
@@ -1878,11 +1927,13 @@ function connect() {
   es.addEventListener("run", (m) => {
     S.run = JSON.parse(m.data);
     if (S.run.active) S.waiting = false;
+    renderOutside();
     renderActivity();
     renderLong();
   });
   es.addEventListener("notes", (m) => {
     S.notes = JSON.parse(m.data);
+    renderOutside();
     // A change that was undone while its before / after is open: nothing left to compare.
     if (S.cmp && !canCompare(S.notes.find((x) => x.id === S.cmp.id))) closeCompare();
     const moved = S.notes.find((n) => n.handoff && n.status === "done" && !S.handoffSeen.has(n.id) && Date.now() - (n.sentAt ?? 0) < 20 * 60 * 1000);
@@ -1899,8 +1950,16 @@ function connect() {
     renderAi();
     renderActivity();
   });
-  es.addEventListener("waiting", () => {
-    S.waiting = true;
+  es.addEventListener("outside", (m) => {
+    S.outside = JSON.parse(m.data);
+    if (!S.outside.busy && S.waiting === "outside") S.waiting = false;
+    renderOutside();
+    renderComposer();
+    renderChat();
+  });
+  es.addEventListener("waiting", (m) => {
+    S.waiting = JSON.parse(m.data || "{}").reason || true;
+    renderOutside();
     renderComposer();
     renderChat();
   });
@@ -1908,7 +1967,7 @@ function connect() {
     const fresh = applyProject(JSON.parse(m.data));
     renderSources();
     if (!S.source && (S.entries.length || S.videos.length)) {
-      S.source = S.entries.length ? { type: "live", entry: S.entries[0] } : { type: "file", path: S.videos[0].path };
+      S.source = S.entries.length ? { type: "live", entry: S.entries[0] } : { type: "file", path: (S.videos.find((v) => v.kind === "render") ?? S.videos[0]).path };
       mountSource({ keepTime: false });
     } else if (fresh && !(S.source?.type === "file" && S.source.path === fresh.path)) {
       toast(`רינדור חדש: ${base(fresh.path)}`, "צפו בו", () => setSource({ type: "file", path: fresh.path }), 30000);

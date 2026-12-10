@@ -97,6 +97,7 @@ try {
     const rel = String(file).split(path.sep).join("/");
     if (HIDDEN_WORK.test(rel) || /(^|\/)renders?\/.*\.(png|jpe?g)$/i.test(rel)) return;
     changed.add(rel);
+    noteOutside(rel);
     clearTimeout(changeTimer);
     changeTimer = setTimeout(flushChanges, 600);
   });
@@ -104,6 +105,34 @@ try {
   console.warn(`Couldn't watch the folder for changes (${e.message}). Use the reload button in the window.`);
 }
 let filesEpoch = 0; // goes up whenever the project's files may have changed
+
+// Someone else editing this folder: files that change while this window's AI isn't running and nothing was just
+// undone here. (Another Claude conversation, another program, or the person themself.) Notes wait until it stops,
+// since two editors at once overwrite each other.
+const OUTSIDE_QUIET = 20_000;
+const outside = { at: 0, files: [], timer: null, told: false };
+let ownUntil = 0; // changes up to this moment are this window's own (the end of a run, an undo)
+const ownChange = () => !!run.active || busyFiles || Date.now() < ownUntil;
+const outsideBusy = () => Date.now() - outside.at < OUTSIDE_QUIET;
+const outsidePayload = () => ({ busy: outsideBusy(), files: outside.files.slice(-4), at: outside.at });
+function noteOutside(rel) {
+  // A render landing (often one this window asked for, finishing in the background) edits nothing.
+  if (ownChange() || VIDEO_EXT.test(rel) || /(^|\/)renders?\//i.test(rel)) return;
+  outside.at = Date.now();
+  if (!outside.files.includes(rel)) outside.files.push(rel);
+  if (!outside.told) {
+    outside.told = true;
+    broadcast("outside", outsidePayload());
+  }
+  clearTimeout(outside.timer);
+  outside.timer = setTimeout(() => {
+    outside.told = false;
+    outside.files = [];
+    broadcast("outside", outsidePayload());
+    void maybeSend();
+  }, OUTSIDE_QUIET + 200);
+  outside.timer.unref?.();
+}
 async function flushChanges() {
   const files = [...changed];
   changed = new Set();
@@ -408,8 +437,8 @@ async function maybeSend() {
     for (const n of ready) Object.assign(n, { status: "failed", error: `${AGENTS[agent]?.NAME ?? "ה-AI הזה"} לא מותקן במחשב הזה (או שהוא לא ב-PATH).` });
     return notesChanged();
   }
-  if (terminalBusy() && !forceNext) {
-    broadcast("waiting", { reason: "terminal" });
+  if ((terminalBusy() || outsideBusy()) && !forceNext) {
+    broadcast("waiting", { reason: terminalBusy() ? "terminal" : "outside" });
     return;
   }
   forceNext = false;
@@ -424,6 +453,7 @@ async function maybeSend() {
     console.warn(`Couldn't save a snapshot before the note (${e.message}). It goes in without one.`);
   } finally {
     busyFiles = false;
+    ownUntil = Date.now() + 3000;
   }
   if (run.active) return; // something else started meanwhile
   const resumeId = follow.id;
@@ -474,6 +504,7 @@ async function maybeSend() {
     }
   }
   run.last = { ok: res.ok, error: res.error, at: Date.now() };
+  ownUntil = Date.now() + 4000; // its last saves may still be on their way through the folder watcher
   run.active = null;
   if (agent === "claude" && res.sessionId) follow.context = (await claude.contextSize(ROOT, res.sessionId).catch(() => null)) ?? follow.context;
   // The handoff is written: from here on it's a new conversation, which reads it first.
@@ -556,6 +587,7 @@ async function undoNote(id) {
     return { error: `הביטול לא הצליח: ${e.message}` };
   } finally {
     busyFiles = false;
+    ownUntil = Date.now() + 3000;
     void maybeSend();
   }
 }
@@ -589,6 +621,7 @@ async function redoNote(id) {
     return { error: `ההחזרה לא הצליחה: ${e.message}` };
   } finally {
     busyFiles = false;
+    ownUntil = Date.now() + 3000;
     void maybeSend();
   }
 }
@@ -754,7 +787,7 @@ async function handle(req, res) {
   if (p === "/api/state") {
     return send(res, 200, {
       name: NAME, version: VERSION, root: ROOT, folder: path.basename(ROOT), ...projectPayload(), sessions: await listAllSessions(),
-      session: sessionPayload(), run: runPayload(), notes, settings: settingsPayload(),
+      session: sessionPayload(), run: runPayload(), outside: outsidePayload(), notes, settings: settingsPayload(),
     });
   }
   if (req.method !== "POST") return send(res, 405, { error: "השתמשו ב-POST." });
