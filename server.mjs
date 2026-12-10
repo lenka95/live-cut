@@ -248,9 +248,14 @@ async function tick() {
 }
 
 /** Both AIs' sessions in this folder, newest first. */
+// Not on the list: ones taken off it, and a conversation Live Cut has a copy of (the copy stands for it, under the
+// same name).
 async function listAllSessions(limit = 12) {
-  const all = [...(await claude.listSessions(ROOT, limit)), ...oc.listSessions(ROOT, limit)];
-  return all.sort((a, b) => b.mtime - a.mtime).slice(0, limit);
+  const all = [...(await claude.listSessions(ROOT, limit + 12)), ...oc.listSessions(ROOT, limit + 12)];
+  const ids = new Set(all.map((x) => x.id));
+  const off = new Set(settings.hidden);
+  for (const [orig, copy] of Object.entries(settings.copies)) if (ids.has(copy)) off.add(orig);
+  return all.filter((x) => !off.has(x.id)).sort((a, b) => b.mtime - a.mtime).slice(0, limit);
 }
 const keyOf = (s) => (s ? `${s.agent}:${s.id}` : null);
 let lastNewest = null;
@@ -267,7 +272,9 @@ async function watchSessions() {
 
 // ---- which AI and model new messages use ----
 const SETTINGS_FILE = path.join(ROOT, NOTES_DIR, "settings.json");
-const settings = { agent: BIN.claude ? "claude" : BIN.opencode ? "opencode" : "claude", model: null, claudeModel: null, renderDir: null };
+// `copies`: for a conversation Live Cut continued as a copy, which copy (so it never makes a second one).
+// `hidden`: conversations taken off this window's list (they stay in the app and on disk).
+const settings = { agent: BIN.claude ? "claude" : BIN.opencode ? "opencode" : "claude", model: null, claudeModel: null, renderDir: null, copies: {}, hidden: [] };
 try {
   const saved = JSON.parse(await readFile(SETTINGS_FILE, "utf8"));
   if (BIN[saved.agent]) settings.agent = saved.agent;
@@ -275,6 +282,9 @@ try {
   if (claude.MODELS.includes(saved.claudeModel)) settings.claudeModel = saved.claudeModel;
   // The folder renders are copied to, if it's still there.
   if (typeof saved.renderDir === "string" && path.isAbsolute(saved.renderDir) && (await stat(saved.renderDir).catch(() => null))?.isDirectory()) settings.renderDir = saved.renderDir;
+  const okId = (x) => typeof x === "string" && /^[\w-]{4,80}$/.test(x);
+  if (saved.copies && typeof saved.copies === "object") for (const [k, v] of Object.entries(saved.copies)) if (okId(k) && okId(v)) settings.copies[k] = v;
+  if (Array.isArray(saved.hidden)) settings.hidden = saved.hidden.filter(okId).slice(-200);
 } catch {}
 let models = [];
 // Ollama's models, handed to OpenCode for each run when OpenCode isn't set up for Ollama itself.
@@ -300,7 +310,7 @@ if (BIN.opencode) {
     broadcast("settings", settingsPayload());
   });
 }
-const settingsPayload = () => ({ ...settings, models, localWarning, agents: { claude: !!BIN.claude, opencode: !!BIN.opencode } });
+const settingsPayload = () => ({ ...settings, copies: undefined, hidden: undefined, hiddenCount: settings.hidden.length, models, localWarning, agents: { claude: !!BIN.claude, opencode: !!BIN.opencode } });
 
 /** After a local model has run: is Ollama giving it enough memory for OpenCode's instructions? */
 async function checkLocalContext(model) {
@@ -312,7 +322,7 @@ async function checkLocalContext(model) {
     broadcast("settings", settingsPayload());
   }
 }
-const saveSettings = () => mkdir(path.dirname(SETTINGS_FILE), { recursive: true }).then(() => writeFile(SETTINGS_FILE, JSON.stringify({ agent: settings.agent, model: settings.model, claudeModel: settings.claudeModel, renderDir: settings.renderDir }))).catch(() => {});
+const saveSettings = () => mkdir(path.dirname(SETTINGS_FILE), { recursive: true }).then(() => writeFile(SETTINGS_FILE, JSON.stringify({ agent: settings.agent, model: settings.model, claudeModel: settings.claudeModel, renderDir: settings.renderDir, copies: settings.copies, hidden: settings.hidden }))).catch(() => {});
 
 // ---- sending notes ----
 let notes = await loadNotes(ROOT);
@@ -511,10 +521,18 @@ async function maybeSend() {
     ownUntil = Date.now() + 3000;
   }
   if (run.active) return; // something else started meanwhile
-  const resumeId = follow.id;
-  // Sessions this window started are continued as they are; one from the terminal is continued as a copy.
-  const own = new Set(notes.map((n) => n.sessionId).filter(Boolean));
-  const fork = !!resumeId && !own.has(resumeId);
+  let resumeId = follow.id;
+  // Sessions this window started are continued as they are; one from the terminal or the app is continued as a copy.
+  const own = new Set([...notes.map((n) => n.sessionId).filter(Boolean), ...Object.values(settings.copies)]);
+  // One copy per conversation: one Live Cut copied before goes on in that copy, unless it was used again since
+  // (then the copy is behind it, and a fresh one is made).
+  const copied = agent === "claude" && resumeId && !own.has(resumeId) ? settings.copies[resumeId] : null;
+  if (copied) {
+    const [a, b] = await Promise.all([claude.sessionTime(resumeId), claude.sessionTime(copied)]);
+    if (b && (!a || a <= b + 2000)) resumeId = copied;
+  }
+  const forkedFrom = !!resumeId && !own.has(resumeId) ? resumeId : null;
+  const fork = !!forkedFrom;
   const model = agent === "opencode" ? settings.model || follow.model : settings.claudeModel;
   // A new conversation reads the handoff the last long one left, if there is one.
   const mem = resumeId ? null : await stat(path.join(ROOT, MEMORY_FILE)).catch(() => null);
@@ -530,6 +548,10 @@ async function maybeSend() {
     fork,
     onSession: (id) => {
       if (!run.active) return;
+      if (forkedFrom && agent === "claude" && id && id !== forkedFrom && settings.copies[forkedFrom] !== id) {
+        settings.copies[forkedFrom] = id;
+        void saveSettings();
+      }
       run.active.sessionId = id;
       for (const n of ready) n.sessionId = id;
       if (id !== follow.id) void followSession({ agent, id, model }, false);
@@ -1000,6 +1022,23 @@ async function handle(req, res) {
     const [cmd, args] = process.platform === "darwin" ? ["open", [url]] : process.platform === "win32" ? ["cmd", ["/c", "start", "", url]] : ["xdg-open", [url]];
     execFile(cmd, args, () => {});
     return send(res, 200, { ok: true, imported: !chat });
+  }
+  // Takes a conversation off this window's list, or puts every hidden one back. Nothing is deleted.
+  if (p === "/api/hide") {
+    if (body.unhideAll) settings.hidden = [];
+    else if (typeof body.id === "string" && /^[\w-]{4,80}$/.test(body.id) && !settings.hidden.includes(body.id)) {
+      settings.hidden.push(body.id);
+      // Its original goes with it.
+      for (const [orig, copy] of Object.entries(settings.copies)) if (copy === body.id && !settings.hidden.includes(orig)) settings.hidden.push(orig);
+      if (follow.id === body.id) {
+        const [next] = await listAllSessions(1);
+        await followSession(next ?? null, !!next);
+      }
+    }
+    void saveSettings();
+    broadcast("settings", settingsPayload());
+    broadcast("sessions", await listAllSessions());
+    return send(res, 200, { ok: true });
   }
   if (p === "/api/follow") {
     if (body.id === "auto") {

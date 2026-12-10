@@ -54,6 +54,7 @@ const ICON = {
   render: svg('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9.5v5l4.5-2.5z" fill="currentColor"/>'),
   check: svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
   clip: svg('<path d="M20 11.5l-7.8 7.8a5 5 0 0 1-7.1-7.1l8.3-8.3a3.3 3.3 0 0 1 4.7 4.7l-8.3 8.3a1.7 1.7 0 0 1-2.4-2.4l7.6-7.6"/>'),
+  eyeOff: svg('<path d="M3 3l18 18"/><path d="M10.6 6.1A9.8 9.8 0 0 1 12 6c5 0 9 6 9 6a16 16 0 0 1-2.6 3.2M6.6 6.7C4.3 8.2 3 12 3 12s4 6 9 6a9 9 0 0 0 4.3-1.1"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>'),
   folder: svg('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>'),
   x: svg('<path d="M6 6l12 12M18 6L6 18"/>'),
   wait: svg('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>'),
@@ -1948,20 +1949,31 @@ function renderOutside() {
   $("outsideGo")?.addEventListener("click", () => api("/api/send-now", {}));
 }
 
+// The list shows the three latest conversations (and the one being followed); the rest are one click away.
+const SHOW_SESSIONS = 3;
 function renderSessionPick() {
   const sel = $("sessionPick");
-  const opts = S.sessions.map(
+  const shown = S.moreSessions ? S.sessions : S.sessions.filter((s, i) => i < SHOW_SESSIONS || s.id === S.session.id);
+  const older = S.sessions.length - shown.length;
+  const opts = shown.map(
     (s) => `<option value="${esc(s.agent)}:${esc(s.id)}" ${s.id === S.session.id ? "selected" : ""}>${s.agent === "opencode" ? "OpenCode · " : ""}${esc(s.title.length > 46 ? s.title.slice(0, 45) + "…" : s.title)} · ${ago(s.mtime)}${s.elsewhere ? " · נפתחה בתיקייה אחרת" : ""}</option>`,
   );
   if (S.session.id && !S.sessions.some((s) => s.id === S.session.id)) opts.unshift(`<option value="${esc(S.session.agent)}:${esc(S.session.id)}" selected>${esc(S.session.title || "השיחה הזאת")}</option>`);
   if (!S.session.id) opts.unshift(`<option value="" selected>שיחה חדשה</option>`);
+  if (older > 0) opts.push(`<option value="__more">עוד ${older === 1 ? "שיחה ישנה אחת" : `${older} שיחות ישנות`}…</option>`);
+  const hiddenN = S.settings?.hiddenCount ?? 0;
+  if (hiddenN) opts.push(`<option value="__unhide">להחזיר ${hiddenN === 1 ? "שיחה מוסתרת אחת" : `${hiddenN} שיחות מוסתרות`}</option>`);
   opts.push(`<option value="__new">+ שיחה חדשה</option>`);
   sel.innerHTML = opts.join("");
+  $("hideChatBtn").hidden = !S.session.id;
+  $("hideChatBtn").innerHTML = ICON.eyeOff;
   $("openChatBtn").hidden = S.session.appChat == null;
   $("openChatBtn").title = S.session.appChat ? `פותח באפליקציה של Claude את הצ׳אט "${S.session.appChat}"` : "פותח את השיחה הזאת באפליקציה של Claude";
 }
 $("sessionPick").addEventListener("change", (e) => {
   const v = e.target.value;
+  if (v === "__more") return (S.moreSessions = true), renderSessionPick(), setTimeout(() => $("sessionPick").showPicker?.(), 0);
+  if (v === "__unhide") return void api("/api/hide", { unhideAll: true }).then(() => flash("השיחות המוסתרות חזרו לרשימה"));
   if (v === "__new" || !v) return void api("/api/follow", { id: null });
   const i = v.indexOf(":");
   void api("/api/follow", { agent: v.slice(0, i), id: v.slice(i + 1) });
@@ -1973,6 +1985,13 @@ $("openChatBtn").addEventListener("click", async () => {
   else if (r.imported) toast("השיחה נפתחת באפליקציה של Claude, עם כל מה שתוקן ב-Live Cut.", null, null, 6000);
 });
 $("newChatBtn").addEventListener("click", () => api("/api/follow", { id: null }));
+$("hideChatBtn").addEventListener("click", async () => {
+  if (!S.session.id) return;
+  const title = S.session.title || "השיחה הזאת";
+  const r = await api("/api/hide", { id: S.session.id });
+  if (r.error) toast(r.error);
+  else flash(`"${title.slice(0, 40)}" ירדה מהרשימה`);
+});
 // The list of fixes as a page to print or save as a PDF, in a new tab.
 $("exportBtn").addEventListener("click", () => window.open(`/export?t=${encodeURIComponent(TOKEN)}`, "_blank", "noopener"));
 
@@ -2454,6 +2473,7 @@ function connect() {
   });
   es.addEventListener("settings", (m) => {
     S.settings = JSON.parse(m.data);
+    renderSessionPick();
     renderAi();
     renderActivity();
   });

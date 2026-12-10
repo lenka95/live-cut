@@ -44,6 +44,7 @@ The window is in Hebrew, right to left. (חלון בעברית, מימין לש�
 24. **Fix sound.** Clean the voice (noise and hiss), even out its volume to Instagram level, lower the music under speech, and soften harsh S sounds. Listen to 8 seconds before and after from where you are, then "Fix": the original file is kept, and the AI makes a fixed copy and plays it in the video.
 25. **Attach files to a note.** Drop pictures, screenshots, audio or video on the note box, paste them, or use the paperclip. They go with the note: a reference for the AI to look at, or a file to put in the video if the note says where.
 26. **Back to the chat, with what was fixed.** "Back to chat" opens the conversation in the Claude app. When the notes went to a conversation the app doesn't have yet (one from the terminal, or the copy Live Cut continues so it never writes into the same chat as the app), the app brings it in, so the chat there has everything fixed through Live Cut.
+27. **A short list of conversations.** The conversation picker shows the three latest (and the one you're on); "more older conversations…" shows the rest. A conversation Live Cut continues as a copy gets one copy only: the next notes go on in it, unless the original was used again since. The eye button takes a conversation off the list (nothing is deleted; it stays in the Claude app), and "restore hidden conversations" brings them back. Conversations show the name they were given.
 
 It runs on your own computer, with your own Claude Code subscription, or with OpenCode and its free models.
 
