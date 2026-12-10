@@ -579,3 +579,17 @@ textarea:focus { border-color: rgba(255, 255, 255, 0.3); }
 /* Zoom on the frame. */
 .icon-btn.zoom { width: auto; min-width: 30px; padding: 0 7px; gap: 5px; display: inline-flex; align-items: center; }
 .zoom-x { font-family: var(--mono); font-size: 11px; }
+
+/* Render: the part to render, and what doesn't apply to a sound file. */
+.render-card .rg-part { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 10px; font-size: 13px; color: var(--muted); }
+.render-card .rg-part[hidden] { display: none; }
+.render-card .rg-part label { display: inline-flex; align-items: center; gap: 6px; }
+.render-card .rg-part input { width: 76px; font: inherit; font-family: var(--mono); font-size: 13px; color: var(--text); background: var(--panel-2); border: 1px solid var(--line-2); border-radius: 8px; padding: 5px 8px; text-align: center; }
+.render-card .rg-part .link { font-size: 12px; text-decoration: underline; }
+.render-card .rg-part .rg-hint { flex-basis: 100%; margin: 0; }
+.render-card .rg.na { opacity: 0.35; pointer-events: none; }
+.btn.io { font-family: var(--mono); min-width: 38px; justify-content: center; }
+
+/* Before / after: a way back to the video that can't be missed. */
+.cmp-x { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 3; display: inline-flex; align-items: center; gap: 6px; font: inherit; font-size: 13px; padding: 6px 14px; border-radius: 999px; border: 0; background: var(--white); color: #000; cursor: pointer; direction: rtl; }
+.cmp-x:hover { background: #dcdcdc; }

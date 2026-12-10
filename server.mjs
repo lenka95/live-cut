@@ -7,7 +7,7 @@
 // It only listens on this computer (127.0.0.1) and only serves files from the project folder.
 import http from "node:http";
 import { createReadStream, realpathSync, watch } from "node:fs";
-import { chmod, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, copyFile, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
 import { execFile, spawn } from "node:child_process";
 import path from "node:path";
@@ -25,6 +25,7 @@ import { createFastShot } from "./lib/fastshot.mjs";
 import { exportHtml } from "./lib/export.mjs";
 import { renderChoice } from "./lib/render.mjs";
 import { frameCommand } from "./lib/win.mjs";
+import { pickFolder, reveal, outputExt } from "./lib/folders.mjs";
 import { takeSnapshot, restoreSnapshot, diffSnapshot, pruneSnapshots, readManifest } from "./lib/snapshots.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -140,10 +141,51 @@ async function flushChanges() {
     await rescan();
     broadcast("project", projectPayload());
   }
+  void deliverRenders().catch(() => {});
   const code = files.filter((f) => !VIDEO_EXT.test(f));
   if (code.length) filesEpoch++;
   if (code.length) broadcast("files", { changed: code.slice(0, 40), at: Date.now() });
 }
+
+// What a render note made: the files that appeared in the project's renders folder since it was sent (`n.made`), and,
+// when a folder was picked for them, the copies put there (`n.savedTo`). Looked at whenever files change, since a
+// render often finishes after the AI's turn has ended.
+let delivering = false;
+async function deliverRenders() {
+  if (delivering) return;
+  delivering = true;
+  try {
+    const open = notes.filter((n) => n.render && n.sentAt && !n.undone && Date.now() - n.sentAt < 3 * 3600_000 && (n.status === "sent" || n.status === "done" || n.status === "unknown"));
+    let any = false;
+    for (const n of open) {
+      const dirs = new Set(["renders"]);
+      if (n.render.entry?.includes("/")) dirs.add(`${path.posix.dirname(n.render.entry)}/renders`);
+      const ext = outputExt(n.render.format);
+      for (const d of dirs) {
+        for (const name of await readdir(path.join(ROOT, ...d.split("/"))).catch(() => [])) {
+          const rel = `${d}/${name}`;
+          if (!ext.test(name) || n.made?.includes(rel)) continue;
+          const file = path.join(ROOT, ...rel.split("/"));
+          const st = await stat(file).catch(() => null);
+          // Its own, finished (not written to for a few seconds), and not an empty file.
+          if (!st?.isFile() || !st.size || st.mtimeMs < n.sentAt - 1000 || Date.now() - st.mtimeMs < 2500) continue;
+          (n.made ??= []).push(rel);
+          any = true;
+          if (n.render.out) {
+            const dest = path.join(n.render.out, name);
+            const ok = await copyFile(file, dest).then(() => true, () => false);
+            if (ok) (n.savedTo ??= []).push(dest);
+            else n.saveError = "לא הצלחתי להעתיק את הרינדור לתיקייה שבחרתם. הוא נמצא בתיקיית renders של הפרויקט.";
+          }
+        }
+      }
+    }
+    if (any) notesChanged();
+  } finally {
+    delivering = false;
+  }
+}
+setInterval(() => void deliverRenders().catch(() => {}), 4000).unref?.();
 
 // ---- the AI session being watched: Claude Code or OpenCode ----
 const AGENTS = { claude, opencode: oc };
@@ -214,12 +256,14 @@ async function watchSessions() {
 
 // ---- which AI and model new messages use ----
 const SETTINGS_FILE = path.join(ROOT, NOTES_DIR, "settings.json");
-const settings = { agent: BIN.claude ? "claude" : BIN.opencode ? "opencode" : "claude", model: null, claudeModel: null };
+const settings = { agent: BIN.claude ? "claude" : BIN.opencode ? "opencode" : "claude", model: null, claudeModel: null, renderDir: null };
 try {
   const saved = JSON.parse(await readFile(SETTINGS_FILE, "utf8"));
   if (BIN[saved.agent]) settings.agent = saved.agent;
   if (typeof saved.model === "string") settings.model = saved.model;
   if (claude.MODELS.includes(saved.claudeModel)) settings.claudeModel = saved.claudeModel;
+  // The folder renders are copied to, if it's still there.
+  if (typeof saved.renderDir === "string" && path.isAbsolute(saved.renderDir) && (await stat(saved.renderDir).catch(() => null))?.isDirectory()) settings.renderDir = saved.renderDir;
 } catch {}
 let models = [];
 // Ollama's models, handed to OpenCode for each run when OpenCode isn't set up for Ollama itself.
@@ -257,7 +301,7 @@ async function checkLocalContext(model) {
     broadcast("settings", settingsPayload());
   }
 }
-const saveSettings = () => mkdir(path.dirname(SETTINGS_FILE), { recursive: true }).then(() => writeFile(SETTINGS_FILE, JSON.stringify({ agent: settings.agent, model: settings.model, claudeModel: settings.claudeModel }))).catch(() => {});
+const saveSettings = () => mkdir(path.dirname(SETTINGS_FILE), { recursive: true }).then(() => writeFile(SETTINGS_FILE, JSON.stringify({ agent: settings.agent, model: settings.model, claudeModel: settings.claudeModel, renderDir: settings.renderDir }))).catch(() => {});
 
 // ---- sending notes ----
 let notes = await loadNotes(ROOT);
@@ -635,7 +679,7 @@ async function addNote(body) {
   const id = `n${Date.now().toString(36)}${randomBytes(2).toString("hex")}`;
   const note = { id, text, time, source, entry, createdAt: Date.now(), status: "preparing" };
   // A render asked for from the "Render" panel carries the settings picked there.
-  const render = renderChoice(body.render, { entries: project.entries });
+  const render = renderChoice(body.render, { entries: project.entries, outDir: settings.renderDir });
   if (render) note.render = render;
   // What you circled: the box in the video's pixels, the strokes (to show them again), and on a live preview the
   // composition's elements inside it.
@@ -871,6 +915,27 @@ async function handle(req, res) {
     notes.push({ id: `n${Date.now().toString(36)}${randomBytes(2).toString("hex")}`, text: "להעביר את מה שנלמד על הפרויקט לשיחה חדשה", time: null, source: null, entry: null, createdAt: Date.now(), status: "queued", handoff: true });
     notesChanged();
     void maybeSend();
+    return send(res, 200, { ok: true });
+  }
+  // The system's own folder chooser: the only way the folder for renders is set (the window can't type a path in).
+  if (p === "/api/render-folder") {
+    if (body.clear) settings.renderDir = null;
+    else {
+      const dir = await pickFolder("לאן לשמור רינדורים?");
+      if (!dir || !(await stat(dir).catch(() => null))?.isDirectory()) return send(res, 200, { ok: false, cancelled: true });
+      settings.renderDir = dir;
+    }
+    void saveSettings();
+    broadcast("settings", settingsPayload());
+    return send(res, 200, { ok: true, dir: settings.renderDir });
+  }
+  // Shows what a render note made, in Finder or Explorer: the copy if there is one, else the file in the project.
+  if (p === "/api/reveal") {
+    const n = notes.find((x) => x.id === body.id);
+    const rel = n?.made?.[n.made.length - 1];
+    const file = n?.savedTo?.[n.savedTo.length - 1] ?? (rel && safeJoin(ROOT, rel));
+    if (!file || !(await stat(file).catch(() => null))) return send(res, 200, { ok: false, error: "הקובץ כבר לא שם." });
+    reveal(file);
     return send(res, 200, { ok: true });
   }
   if (p === "/api/settings") {

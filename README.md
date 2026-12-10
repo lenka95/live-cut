@@ -35,6 +35,10 @@ The window is in Hebrew, right to left. (חלון בעברית, מימין לש�
 15. **Before / after on a render too.** A note written while watching a rendered file gets the same "Before / after": the frame from the render next to the same second of the live video. And while you watch a file, a line says it won't change after a fix and takes you to the live view at the same second.
 16. **Zoom in on the frame.** The zoom button (or `Z`) steps through 150%, 200% and 300%; the mouse wheel or a pinch zooms toward the pointer, and two fingers on the trackpad (or Shift + wheel) move around. You can circle things while zoomed in.
 17. **Which Claude model to pick.** The model list says what each one is for (Sonnet for everyday editing, Haiku for small fixes, Opus for big changes), with a line about the one you picked.
+18. **In and Out.** `In` and `Out` on the transport (keys `I` and `O`) mark the two ends of a part at the paused moment. The part loops when played, and the Render panel offers it: "just a part", with the two times filled in and editable (or typed by hand, or set to the current moment).
+19. **Sound only.** In the Render panel, "sound only" gives an MP3 or a WAV of the whole video or of the marked part, with no picture.
+20. **Where renders are saved.** A render always lands in the project's `renders` folder. In the Render panel you can also pick a folder of your own (in the computer's own folder chooser; it's remembered), and a copy of every finished render is put there. A render note gets a "Show in folder" button.
+21. **Before / after is easy to leave.** A "Back to the video" button on the comparison, the same button in the chat closes it, and so does pressing play.
 
 It runs on your own computer, with your own Claude Code subscription, or with OpenCode and its free models.
 

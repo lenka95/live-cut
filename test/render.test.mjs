@@ -45,3 +45,11 @@ test("quick fix, the frame command, the handoff and the memory reach the AI", as
   assert.deepEqual(claudeArgs("id1", false, "sonnet").slice(-4), ["--model", "sonnet", "--resume", "id1"]);
   assert.ok(!claudeArgs(null, false, "gpt; rm").includes("--model"));
 });
+
+test("sound only: a fast render, then the sound is taken out", () => {
+  const r = renderChoice({ quality: "delivery", size: "4k", format: "mp3", fps: 60, start: 2, end: 9.5 });
+  assert.equal(renderFlags(r), "--quality draft --start 2 --end 9.5");
+  assert.match(renderLine(r), /sound only, as a MP3 file \(just the part from 2s to 9.5s\)/);
+  assert.match(renderLine(r), /libmp3lame -b:a 320k/);
+  assert.match(renderLine(renderChoice({ format: "wav" })), /pcm_s16le -ar 48000/);
+});

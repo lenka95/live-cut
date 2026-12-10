@@ -278,6 +278,7 @@ window.addEventListener("message", (ev) => {
 });
 
 function play() {
+  closeCompare();
   clearMarks();
   // With a loop set, playing always happens inside it.
   const r = S.range?.b != null ? S.range : null;
@@ -825,6 +826,7 @@ function renderStale() {
 
 function setSource(src) {
   pause();
+  closeCompare();
   if (S.zoom.z > 1) setZoom(1);
   S.range = null;
   S.source = src;
@@ -959,6 +961,10 @@ function renderRange() {
   const small = ICON.range.replace("<svg", '<svg width="14" height="14"');
   btn.classList.toggle("on", !!r);
   btn.innerHTML = !r ? `${small}לופ` : r.b == null ? `${small}סוף הלופ כאן` : `${small}בטל לופ`;
+  $("inBtn").classList.toggle("on", !!r);
+  $("outBtn").classList.toggle("on", r?.b != null);
+  $("inBtn").title = r ? `תחילת הקטע: ${fmt(r.a)}. לחיצה קובעת אותה מחדש (I)` : "תחילת הקטע כאן (I)";
+  $("outBtn").title = r?.b != null ? `סוף הקטע: ${fmt(r.b)}. לחיצה קובעת אותו מחדש (O)` : "סוף הקטע כאן (O)";
   const band = $("rangeBand");
   band.hidden = !r || !(S.dur > 0);
   if (!band.hidden) {
@@ -985,6 +991,25 @@ function cycleRange() {
   }
   renderRange();
 }
+// In and Out, as in an editor: each marks one end of the part at the paused moment. The part loops when played, and
+// the render panel offers it. "Loop" (the third press) clears it.
+function markIn() {
+  if (!S.source || !(S.dur > 0)) return;
+  const b = S.range?.b;
+  S.range = b != null && b > S.t + 0.1 ? { a: S.t, b } : { a: S.t };
+  flash(S.range.b != null ? `קטע: ${fmt(S.range.a)} עד ${fmt(S.range.b)}` : `תחילת הקטע: ${fmt(S.t)}. עכשיו סמנו Out בסוף`);
+  renderRange();
+}
+function markOut() {
+  if (!S.source || !(S.dur > 0)) return;
+  const a = S.range && S.range.a < S.t - 0.1 ? S.range.a : 0;
+  if (S.t < 0.1) return flash("סוף הקטע צריך להיות אחרי ההתחלה");
+  S.range = { a, b: S.t };
+  flash(`קטע: ${fmt(a)} עד ${fmt(S.t)}`);
+  renderRange();
+}
+$("inBtn").addEventListener("click", markIn);
+$("outBtn").addEventListener("click", markOut);
 /** While playing inside a loop: back to its start when the end is reached. */
 function checkRange(ended) {
   const r = S.range;
@@ -1041,7 +1066,7 @@ function openHelp() {
     `</ol>` +
     `<div class="keys">` +
     `<span>${key("רווח")} נגן / עצור</span><span>${key("←")} ${key("→")} פריים</span><span>${key("[")} ${key("]")} בין תיקונים</span>` +
-    `<span>${key("L")} לופ על קטע</span><span>${key("Z")} זום</span><span>${key("G")} קווי בטיחות</span><span>${key("F")} מסך מלא</span><span>${key(MOD)} מבטל עיגול</span>` +
+    `<span>${key("I")} ${key("O")} תחילת וסוף קטע</span><span>${key("L")} לופ על קטע</span><span>${key("Z")} זום</span><span>${key("G")} קווי בטיחות</span><span>${key("F")} מסך מלא</span><span>${key(MOD)} מבטל עיגול</span>` +
     `</div>` +
     `<p class="more">למעלה: הפעמון משמיע צליל כשתיקון מסתיים, ״ייצוא תיקונים״ בצ׳אט מכין דף ללקוח, ו״רינדור״ פותח את הגדרות הרינדור של הסרטון הסופי.</p>` +
     `<div class="row"><button class="btn primary" id="helpOk">הבנתי, מתחילים</button></div>` +
@@ -1396,11 +1421,15 @@ function renderChat() {
       // Undo: puts the folder back as it was before this note. Only when something changed and the copy is still kept.
       if (n.status === "done" && n.snapshot && !n.undone && n.changed?.count !== 0)
         acts.push(`<button class="btn sm undo" data-undo="${n.id}" ${S.run.active ? 'disabled title="אפשר לבטל כשה-AI מסיים"' : 'title="מחזיר את התיקייה בדיוק למצב שלפני ההערה הזאת"'}>${small(ICON.undo)}בטל את השינוי הזה</button>`);
+      if (n.render && n.made?.length)
+        acts.push(`<button class="btn sm" data-reveal="${n.id}" title="${esc(n.savedTo?.[n.savedTo.length - 1] ?? n.made[n.made.length - 1])}">הצג בתיקייה</button>`);
       if (canCompare(n))
         acts.push(
           S.shooting.has(n.id)
             ? `<button class="btn sm cmp" disabled><span class="spin"></span>מצלם את האחרי…</button>`
-            : `<button class="btn sm cmp" data-compare="${n.id}" title="אותו פריים לפני השינוי ואחריו">${small(ICON.compare)}לפני / אחרי</button>`,
+            : S.cmp?.id === n.id
+              ? `<button class="btn sm cmp on" data-compare="${n.id}" title="סוגר את ההשוואה וחוזר לסרטון">${small(ICON.x)}סגור לפני / אחרי</button>`
+              : `<button class="btn sm cmp" data-compare="${n.id}" title="אותו פריים לפני השינוי ואחריו">${small(ICON.compare)}לפני / אחרי</button>`,
         );
       if ((n.status === "done" || n.undone) && n.time != null && !n.cleared)
         acts.push(`<button class="btn sm" data-clear="${n.id}" title="מוריד את הסימון מהטיימליין. ההערה נשארת כאן.">${small(ICON.x)}נקה מהטיימליין</button>`);
@@ -1436,7 +1465,11 @@ function renderChat() {
   box.querySelectorAll("[data-clear]").forEach((b) => b.addEventListener("click", () => clearFixes({ ids: [b.dataset.clear] })));
   box.querySelectorAll("[data-unclear]").forEach((b) => b.addEventListener("click", () => api("/api/clear", { restore: true, ids: [b.dataset.unclear] })));
   box.querySelectorAll("[data-sendnow]").forEach((b) => b.addEventListener("click", () => api("/api/send-now", {})));
-  box.querySelectorAll("[data-compare]").forEach((b) => b.addEventListener("click", () => openCompare(b.dataset.compare)));
+  box.querySelectorAll("[data-reveal]").forEach((b) => b.addEventListener("click", async () => {
+    const r = await api("/api/reveal", { id: b.dataset.reveal });
+    if (r.error) toast(r.error);
+  }));
+  box.querySelectorAll("[data-compare]").forEach((b) => b.addEventListener("click", () => (S.cmp?.id === b.dataset.compare ? closeCompare() : openCompare(b.dataset.compare))));
   box.querySelectorAll("[data-undo]").forEach((b) => b.addEventListener("click", () => undoChange(b.dataset.undo, b)));
   box.querySelectorAll("[data-redo]").forEach((b) => b.addEventListener("click", () => redoChange(b.dataset.redo, b)));
   if (nearBottom) {
@@ -1508,12 +1541,14 @@ async function openCompare(id) {
   if (!canCompare(n) || !n.after) return;
   S.cmp = { id, mode: S.cmp?.mode ?? localStorage.getItem("lc-cmp-mode") ?? "slide", pos: 0.5, circle: true, w: S.w || 16, h: S.h || 9 };
   renderCompare();
+  renderChat();
 }
 function closeCompare() {
   if (!S.cmp) return;
   S.cmp = null;
   cmpEl.hidden = true;
   cmpEl.innerHTML = "";
+  renderChat();
 }
 function renderCompare() {
   const c = S.cmp;
@@ -1538,6 +1573,7 @@ function renderCompare() {
         `<div class="cmp-top"><img class="cmp-b" src="${before}" alt="לפני"><canvas class="cmp-circle"></canvas></div>` +
         `<div class="cmp-bar"><i>${ICON.compare}</i></div><span class="cmp-tag after">${afterWord}</span><span class="cmp-tag before">${beforeWord}</span></div>`) +
     `</div>` +
+    `<button type="button" class="cmp-x" data-cmp="close" title="חזרה לסרטון (Esc)">${small(ICON.x)}חזרה לסרטון</button>` +
     `<div class="cmp-tools">` +
     `<button type="button" class="btn sm" data-cmp="mode">${small(c.mode === "side" ? ICON.compare : ICON.side)}${c.mode === "side" ? "פס גרירה" : "זה לצד זה"}</button>` +
     (hasCircle ? `<button type="button" class="btn sm ${c.circle ? "on" : ""}" data-cmp="circle"><span class="dotm"></span>${c.circle ? "הסתר עיגול" : "הצג עיגול"}</button>` : "") +
@@ -1558,7 +1594,7 @@ function renderCompare() {
   a.complete ? sized() : a.addEventListener("load", sized, { once: true });
   // An old clean frame that's gone: the picture with the circle on it is still there.
   if (clean && n.picture) b.addEventListener("error", () => ((b.src = `/p/${encPath(n.picture)}`), cmpEl.querySelectorAll(".cmp-circle, [data-cmp=circle]").forEach((el) => el.remove())), { once: true });
-  cmpEl.querySelector("[data-cmp=close]").addEventListener("click", closeCompare);
+  cmpEl.querySelectorAll("[data-cmp=close]").forEach((b) => b.addEventListener("click", closeCompare));
   cmpEl.querySelector("[data-cmp=mode]").addEventListener("click", () => {
     c.mode = c.mode === "side" ? "slide" : "side";
     localStorage.setItem("lc-cmp-mode", c.mode);
@@ -1810,7 +1846,7 @@ $("input").addEventListener("input", () => S.marks.length && !S.marksSent && pre
 // ---- render: pick the settings, then the AI is asked to render with exactly those ----
 const RENDER = {
   quality: [["draft", "טיוטה מהירה"], ["normal", "רגילה"], ["delivery", "מסירה ללקוח"]],
-  format: [["mp4", "MP4"], ["mov", "MOV ProRes"], ["gif", "GIF"]],
+  format: [["mp4", "MP4"], ["mov", "MOV ProRes"], ["gif", "GIF"], ["mp3", "סאונד בלבד · MP3"], ["wav", "סאונד בלבד · WAV"]],
   fps: [[0, "כמו הפרויקט"], [25, "25"], [30, "30"], [60, "60"]],
 };
 function renderSaved() {
@@ -1821,9 +1857,19 @@ function renderSaved() {
   const pick = (k, d) => (RENDER[k].some(([id]) => id === v[k]) ? v[k] : d);
   return { quality: pick("quality", "normal"), format: pick("format", "mp4"), fps: pick("fps", 0), size: v.size === "4k" ? "4k" : "project", what: "all" };
 }
+/** "1:07.5", "67.5" or "67" as seconds; null if it isn't a time. */
+function parseTime(text) {
+  const m = /^\s*(?:(\d+):)?(\d+(?:\.\d+)?)\s*$/.exec(String(text));
+  return m ? Number(m[1] ?? 0) * 60 + Number(m[2]) : null;
+}
 function openRender() {
   const c = renderSaved();
   const r = S.range?.b != null ? S.range : null;
+  const dur = S.dur || 0;
+  // The part to render: the loop if one is marked, otherwise from where the video is paused to its end.
+  const part = r ? { a: r.a, b: r.b } : { a: S.t > 0.05 && S.t < dur - 0.2 ? S.t : 0, b: dur };
+  if (r) c.what = "range";
+  const audio = () => c.format === "mp3" || c.format === "wav";
   const big = Math.max(S.w || 0, S.h || 0) >= 3840;
   if (big) c.size = "project";
   const group = (key, label, opts, hint = "") =>
@@ -1836,17 +1882,50 @@ function openRender() {
     `<h2>רינדור</h2>` +
     group("quality", "איכות", RENDER.quality) +
     group("size", "גודל", [["project", `כמו הפרויקט ${S.w && S.h ? ltr(`(${S.w}×${S.h})`) : ""}`], ...(big ? [] : [["4k", "4K"]])]) +
-    group(
-      "what",
-      "מה לרנדר",
-      [["all", "כל הסרטון"], ["range", r ? `הקטע המסומן ${ltr(`${fmt(r.a)}–${fmt(r.b)}`)}` : "הקטע המסומן", !r]],
-      r ? "" : "כדי לרנדר רק קטע, סמנו אותו קודם עם ״לופ״ בטיימליין.",
-    ) +
+    group("what", "מה לרנדר", [["all", "כל הסרטון"], ["range", "רק קטע"]]) +
+    `<div class="rg-part" id="rgPart" ${c.what === "range" ? "" : "hidden"}>` +
+    `<label>מ-<input id="rgFrom" dir="ltr" inputmode="decimal" value="${fmt(part.a)}"></label><button type="button" class="link" data-now="rgFrom">הרגע הנוכחי</button>` +
+    `<label>עד<input id="rgTo" dir="ltr" inputmode="decimal" value="${fmt(part.b)}"></label><button type="button" class="link" data-now="rgTo">הרגע הנוכחי</button>` +
+    `<p class="rg-hint">${r ? "זה הקטע שסימנתם. אפשר לשנות את הזמנים." : `כתבו זמנים (למשל ${ltr("0:07.5")}), או עצרו את הסרטון ברגע הרצוי ולחצו ״הרגע הנוכחי״.`}</p>` +
+    `</div>` +
     group("format", "סוג קובץ", RENDER.format) +
     group("fps", "קצב פריימים", RENDER.fps) +
+    `<div class="rg-label">לאן לשמור</div><div class="rg" id="rgOut"></div><p class="rg-hint" id="rgOutHint"></p>` +
+    `<p class="rg-hint" id="rgAudio" hidden>בסאונד בלבד יוצא קובץ שמע, בלי תמונה. האיכות, הגודל וקצב הפריימים לא משפיעים עליו.</p>` +
     `<div class="row"><button class="btn primary" id="renderGo">רנדר</button><button class="btn ghost" id="renderNo">ביטול</button></div>` +
     `</div>`;
   $("renderDlg").hidden = false;
+  // Where the result goes: always the project's renders folder (so it shows in History), and a copy in a folder of
+  // your own if you picked one. The folder is picked in the computer's own chooser and remembered.
+  const drawOut = () => {
+    const dir = S.settings?.renderDir || null;
+    if (!dir) c.out = false;
+    else if (c.out == null) c.out = true;
+    const short = dir ? dir.split(/[\\/]/).filter(Boolean).slice(-2).join("/") : "";
+    $("rgOut").innerHTML =
+      `<button type="button" class="chipbtn ${c.out ? "" : "on"}" data-out="project">תיקיית renders של הפרויקט</button>` +
+      (dir ? `<button type="button" class="chipbtn ${c.out ? "on" : ""}" data-out="mine" title="${esc(dir)}"><bdi dir="ltr">${esc(short)}</bdi></button>` : "") +
+      `<button type="button" class="chipbtn" data-out="pick">${dir ? "תיקייה אחרת…" : "תיקייה אחרת…"}</button>`;
+    $("rgOutHint").textContent = c.out ? "הרינדור נשמר בפרויקט (כדי שיופיע בהיסטוריה), ועותק שלו נשמר בתיקייה שבחרתם." : "";
+  };
+  drawOut();
+  $("rgOut").addEventListener("click", async (e) => {
+    const b = e.target.closest("button[data-out]");
+    if (!b) return;
+    if (b.dataset.out === "pick") {
+      b.textContent = "בחרו תיקייה בחלון שנפתח…";
+      const r = await api("/api/render-folder", {});
+      if (r.dir) (S.settings = { ...S.settings, renderDir: r.dir }), (c.out = true);
+    } else c.out = b.dataset.out === "mine";
+    if (!$("renderDlg").hidden) drawOut();
+  });
+  const sync = () => {
+    $("rgPart").hidden = c.what !== "range";
+    $("rgAudio").hidden = !audio();
+    for (const k of ["quality", "size", "fps"]) $("renderDlg").querySelector(`.rg[data-key="${k}"]`).classList.toggle("na", audio());
+    $("renderGo").textContent = audio() ? "ייצא סאונד" : "רנדר";
+  };
+  $("renderDlg").querySelectorAll("[data-now]").forEach((b) => b.addEventListener("click", () => ($(b.dataset.now).value = fmt(S.t))));
   $("renderDlg").querySelectorAll(".rg").forEach((g) =>
     g.addEventListener("click", (e) => {
       const b = e.target.closest("button[data-val]");
@@ -1854,18 +1933,32 @@ function openRender() {
       const key = g.dataset.key;
       c[key] = key === "fps" ? Number(b.dataset.val) : b.dataset.val;
       g.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
+      sync();
     }),
   );
+  sync();
   $("renderNo").addEventListener("click", closeRender);
   $("renderGo").addEventListener("click", () => {
-    localStorage.setItem("lc-render", JSON.stringify({ quality: c.quality, format: c.format, fps: c.fps, size: c.size }));
+    let cut = null;
+    if (c.what === "range") {
+      const a = parseTime($("rgFrom").value);
+      const b = parseTime($("rgTo").value);
+      if (a == null || b == null) return toast("לא הבנתי את הזמנים. כתבו למשל 0:07.5");
+      if (b <= a) return toast("סוף הקטע צריך להיות אחרי ההתחלה.");
+      if (dur && a >= dur) return toast(`הסרטון נגמר ב-${fmt(dur)}.`);
+      cut = { a, b: dur ? Math.min(b, dur) : b };
+    }
+    // A sound export is a one-off: it doesn't become the file type picked next time.
+    localStorage.setItem("lc-render", JSON.stringify({ quality: c.quality, format: audio() ? renderSaved().format : c.format, fps: c.fps, size: c.size }));
     const name = (k) => RENDER[k].find(([id]) => id === c[k])[1];
-    const parts = [`איכות ${name("quality")}`, c.size === "4k" ? "4K" : null, c.what === "range" && r ? `רק הקטע מ-${fmt(r.a)} עד ${fmt(r.b)}` : "כל הסרטון", name("format"), c.fps ? `${c.fps} פריימים בשנייה` : null].filter(Boolean);
+    const where = cut ? `רק הקטע מ-${fmt(cut.a)} עד ${fmt(cut.b)}` : "כל הסרטון";
+    const parts = audio() ? [name("format"), where] : [`איכות ${name("quality")}`, c.size === "4k" ? "4K" : null, where, name("format"), c.fps ? `${c.fps} פריימים בשנייה` : null].filter(Boolean);
     const render = { quality: c.quality, size: c.size, format: c.format, fps: c.fps || null };
-    if (c.what === "range" && r) Object.assign(render, { start: r.a, end: r.b });
+    if (cut) Object.assign(render, { start: cut.a, end: cut.b });
+    if (c.out) render.out = true;
     if (S.source?.type === "live") render.entry = S.source.entry;
     closeRender();
-    void sendNote(`תרנדר את הסרטון עכשיו: ${parts.join(", ")}.`, { anyMoment: true, render });
+    void sendNote(audio() ? `תייצא רק את הסאונד של הסרטון: ${parts.join(", ")}.` : `תרנדר את הסרטון עכשיו: ${parts.join(", ")}.`, { anyMoment: true, render });
   });
   $("renderGo").focus();
 }
@@ -1969,6 +2062,9 @@ document.addEventListener("keydown", (e) => {
   } else if ((keyIs(e, "BracketLeft", "[") || keyIs(e, "BracketRight", "]")) && !e.metaKey && !e.ctrlKey && !e.altKey) {
     e.preventDefault();
     jumpFix(keyIs(e, "BracketRight", "]") ? 1 : -1);
+  } else if ((keyIs(e, "KeyI", "i") || keyIs(e, "KeyO", "o")) && !e.metaKey && !e.ctrlKey && !e.altKey) {
+    e.preventDefault();
+    keyIs(e, "KeyI", "i") ? markIn() : markOut();
   } else if (keyIs(e, "KeyL", "l") && !e.metaKey && !e.ctrlKey && !e.altKey) {
     e.preventDefault();
     cycleRange();
