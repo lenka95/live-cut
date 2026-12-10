@@ -162,7 +162,7 @@ select {
 
 /* ---- stage ---- */
 .stage { direction: ltr; display: flex; flex-direction: column; min-width: 0; min-height: 0; gap: 10px; }
-.viewer-head { display: flex; align-items: center; gap: 8px; }
+.viewer-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; row-gap: 6px; }
 .sources { display: flex; gap: 6px; align-items: center; min-width: 0; }
 .chip {
   border: 1px solid var(--line);
@@ -560,3 +560,22 @@ textarea:focus { border-color: rgba(255, 255, 255, 0.3); }
 .grid.no-activity > .activity { display: none; }
 @media (max-width: 1100px) { .grid.no-activity { grid-template-columns: 300px minmax(0, 1fr); } }
 .long-hint b { font-weight: 600; color: var(--text); }
+
+/* Watching a finished render: it won't change after a fix. */
+.stale-hint { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 8px; padding: 8px 12px; border: 1px solid var(--line-2); border-radius: 12px; background: #141414; color: var(--muted); font-size: 12px; line-height: 1.5; direction: rtl; }
+.stale-hint[hidden] { display: none; }
+
+/* History: the renders made so far. */
+.chip#histBtn { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.hist-menu { position: fixed; z-index: 60; width: 290px; max-height: 60vh; overflow: auto; padding: 6px; border: 1px solid var(--line-2); border-radius: 12px; background: #161616; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5); direction: rtl; }
+.hist-menu[hidden] { display: none; }
+.hist-title { padding: 6px 8px 8px; font-size: 12px; color: var(--muted); }
+.hist-row { display: flex; align-items: baseline; gap: 10px; width: 100%; padding: 8px; border: 0; border-radius: 8px; background: transparent; color: var(--text); font: inherit; font-size: 13px; text-align: right; cursor: pointer; }
+.hist-row:hover, .hist-row.on { background: rgba(255, 255, 255, 0.08); }
+.hist-when { flex: none; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.hist-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.hist-row.more { color: var(--muted); font-size: 12px; }
+
+/* Zoom on the frame. */
+.icon-btn.zoom { width: auto; min-width: 30px; padding: 0 7px; gap: 5px; display: inline-flex; align-items: center; }
+.zoom-x { font-family: var(--mono); font-size: 11px; }

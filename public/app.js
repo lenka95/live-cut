@@ -33,6 +33,7 @@ const ICON = {
   pause: `<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6.5" y="5" width="4" height="14" rx="1"/><rect x="13.5" y="5" width="4" height="14" rx="1"/></svg>`,
   back: svg('<path d="M15 6l-6 6 6 6"/>'),
   fwd: svg('<path d="M9 6l6 6-6 6"/>'),
+  zoom: svg('<circle cx="10.5" cy="10.5" r="6.5"/><path d="M20 20l-4.6-4.6M10.5 8v5M8 10.5h5"/>'),
   full: svg('<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>'),
   unfull: svg('<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>'),
   reload: svg('<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/>'),
@@ -223,13 +224,14 @@ function loop() {
 }
 
 function fit() {
+  const r = pictureRect();
   if (S.frame) {
-    const box = $("viewer").getBoundingClientRect();
-    const s = Math.min(box.width / S.w, box.height / S.h) || 1;
     S.frame.style.width = `${S.w}px`;
     S.frame.style.height = `${S.h}px`;
-    S.frame.style.transform = `translate(${(box.width - S.w * s) / 2}px, ${(box.height - S.h * s) / 2}px) scale(${s})`;
+    S.frame.style.transform = `translate(${r.x}px, ${r.y}px) scale(${r.w / S.w})`;
   }
+  // A video file fills the viewer by itself; zoomed in, it's placed like the picture.
+  if (S.video) Object.assign(S.video.style, S.zoom.z > 1 ? { inset: "auto", left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px` } : { inset: "", left: "", top: "", width: "", height: "" });
   layoutMarks();
 }
 new ResizeObserver(fit).observe($("viewer"));
@@ -396,9 +398,63 @@ let stroke = null;
 // Where the picture sits inside the viewer (it's letterboxed to keep its shape).
 function pictureRect() {
   const box = $("viewer").getBoundingClientRect();
-  const s = Math.min(box.width / S.w, box.height / S.h) || 1;
-  return { x: (box.width - S.w * s) / 2, y: (box.height - S.h * s) / 2, w: S.w * s, h: S.h * s };
+  const z = S.zoom.z;
+  const s = (Math.min(box.width / S.w, box.height / S.h) || 1) * z;
+  const w = S.w * s;
+  const h = S.h * s;
+  // Zoomed in, the point being looked at sits in the middle, and the picture never leaves an empty edge.
+  const place = (size, room, c) => (size <= room ? (room - size) / 2 : Math.min(0, Math.max(room - size, room / 2 - c * size)));
+  return { x: place(w, box.width, S.zoom.cx), y: place(h, box.height, S.zoom.cy), w, h };
 }
+
+// ---- zoom: a closer look at the frame. The button and Z step through the sizes; the mouse wheel or a pinch zooms
+// toward the pointer, and two fingers on the trackpad (or Shift + wheel) move around. Circles are drawn on the zoomed picture as usual. ----
+const ZOOMS = [1, 1.5, 2, 3];
+S.zoom = { z: 1, cx: 0.5, cy: 0.5 };
+function renderZoom() {
+  const b = $("zoomBtn");
+  const on = S.zoom.z > 1;
+  b.classList.toggle("on", on);
+  b.innerHTML = ICON.zoom + (on ? `<span class="zoom-x" dir="ltr">${Math.round(S.zoom.z * 100)}%</span>` : "");
+  b.title = on ? "זום (Z). גלגלת העכבר מקרבת ומרחיקה" : "זום על התמונה (Z, או גלגלת העכבר)";
+  $("viewer").classList.toggle("zoomed", on);
+}
+function setZoom(z, cx = S.zoom.cx, cy = S.zoom.cy) {
+  const clamp = (v) => Math.min(1, Math.max(0, v));
+  S.zoom = { z: Math.min(4, Math.max(1, z)), cx: clamp(cx), cy: clamp(cy) };
+  if (S.zoom.z === 1) Object.assign(S.zoom, { cx: 0.5, cy: 0.5 });
+  renderZoom();
+  fit();
+}
+function cycleZoom() {
+  const next = ZOOMS.find((z) => z > S.zoom.z + 0.01) ?? 1;
+  setZoom(next);
+  flash(next === 1 ? "זום כבוי" : `זום ${Math.round(next * 100)}%`);
+}
+$("zoomBtn").addEventListener("click", cycleZoom);
+renderZoom();
+$("viewer").addEventListener(
+  "wheel",
+  (e) => {
+    if (!S.source) return;
+    // A mouse wheel turns in whole notches and only up or down; a trackpad scrolls smoothly, in any direction.
+    const mouse = e.deltaMode !== 0 || (e.deltaX === 0 && Math.abs(e.wheelDeltaY ?? 0) >= 120 && (e.wheelDeltaY ?? 0) % 120 === 0);
+    const pinch = e.ctrlKey || e.metaKey || (mouse && !e.shiftKey);
+    if (!pinch && S.zoom.z === 1) return;
+    e.preventDefault();
+    const r = pictureRect();
+    if (pinch) {
+      // Toward the pointer: the spot under it stays under it.
+      const box = $("viewer").getBoundingClientRect();
+      const px = (e.clientX - box.left - r.x) / r.w;
+      const py = (e.clientY - box.top - r.y) / r.h;
+      const z = Math.min(4, Math.max(1, S.zoom.z * (mouse && !e.ctrlKey ? (e.deltaY < 0 ? 1.15 : 1 / 1.15) : Math.exp(-e.deltaY * 0.01))));
+      const k = S.zoom.z / z;
+      setZoom(z, px + (S.zoom.cx - px) * k, py + (S.zoom.cy - py) * k);
+    } else setZoom(S.zoom.z, S.zoom.cx + e.deltaX / r.w, S.zoom.cy + e.deltaY / r.h);
+  },
+  { passive: false },
+);
 function layoutMarks() {
   const r = pictureRect();
   const dpr = window.devicePixelRatio || 1;
@@ -562,7 +618,7 @@ const loadImage = (src) =>
     i.src = src;
   });
 /** The frame you paused on with your circle drawn on it, as a JPEG data URL. */
-async function composePicture() {
+async function composePicture({ strokes = true } = {}) {
   let img = null;
   let w = 0;
   let h = 0;
@@ -584,7 +640,7 @@ async function composePicture() {
   c.height = Math.round(h * scale);
   const ctx = c.getContext("2d");
   ctx.drawImage(img, 0, 0, c.width, c.height);
-  paintStrokes(ctx, S.marks, c.width, c.height);
+  if (strokes) paintStrokes(ctx, S.marks, c.width, c.height);
   try {
     return c.toDataURL("image/jpeg", 0.88);
   } catch {
@@ -645,12 +701,16 @@ function renderSources() {
     if (S.entries.length === 1) parts.push(`<button class="chip ${on ? "on" : ""}" data-live="${esc(S.entries[0])}">תצוגה חיה</button>`);
     else
       parts.push(
-        `<label class="chip ${on ? "on" : ""}">חי: <select id="entryPick">${S.entries
-          .map((e) => `<option value="${esc(e)}" ${on && S.source.entry === e ? "selected" : ""}>${esc(e.replace(/\/?index\.html$/, "") || "התיקייה הזאת")}</option>`)
+        `<label class="chip ${on ? "on" : ""}" title="הסרטון כמו שהוא עכשיו בקבצים, בלי רינדור">תצוגה חיה: <select id="entryPick">${S.entries
+          .map((e) => `<option value="${esc(e)}" ${on && S.source.entry === e ? "selected" : ""}>${esc(e.replace(/\/?index\.html$/, "") || "הסרטון הראשי")}</option>`)
           .join("")}</select></label>`,
       );
   }
-  if (S.videos.length) {
+  const history = S.videos.filter((v) => v.kind === "render");
+  // With a live video, files stay out of the way: finished renders sit behind "History", the rest isn't listed.
+  if (S.entries.length) {
+    if (history.length) parts.push(`<button type="button" class="chip ${S.source?.type === "file" ? "on" : ""}" id="histBtn" title="רינדורים שכבר נעשו, מהחדש לישן">${ICON.wait.replace("<svg", '<svg width="13" height="13"')}היסטוריה</button>`);
+  } else if (S.videos.length) {
     const on = S.source?.type === "file";
     const of = (kind) => S.videos.filter((v) => (v.kind ?? "other") === kind);
     const renders = of("render");
@@ -680,6 +740,9 @@ function renderSources() {
     );
   }
   el.innerHTML = parts.join("");
+  renderStale();
+  $("histBtn")?.addEventListener("click", (e) => (e.stopPropagation(), toggleHistory()));
+  if (histEl && !histEl.hidden) (history.length && S.entries.length ? drawHistory() : closeHistory());
   el.querySelector("[data-live]")?.addEventListener("click", (e) => setSource({ type: "live", entry: e.currentTarget.dataset.live }));
   $("entryPick")?.addEventListener("change", (e) => setSource({ type: "live", entry: e.target.value }));
   $("videoPick")?.addEventListener("change", (e) => {
@@ -691,8 +754,78 @@ function renderSources() {
   });
 }
 
+/** "היום 16:10", "אתמול 16:10", or the date. */
+function when(ms) {
+  const d = new Date(ms);
+  const day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const days = Math.round((day(new Date()) - day(d)) / 86_400_000);
+  const hm = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  return days === 0 ? `היום ${hm}` : days === 1 ? `אתמול ${hm}` : `${d.getDate()}.${d.getMonth() + 1} ${hm}`;
+}
+
+// History: the renders made so far, newest first. Picking one plays it; the line above the player leads back.
+let histEl = null;
+function drawHistory() {
+  const list = S.videos.filter((v) => v.kind === "render");
+  const shown = S.allRenders ? list : list.slice(0, 8);
+  histEl.innerHTML =
+    `<div class="hist-title">היסטוריית רינדורים</div>` +
+    shown
+      .map((v) => `<button type="button" class="hist-row ${S.source?.type === "file" && S.source.path === v.path ? "on" : ""}" data-path="${esc(v.path)}" title="${esc(v.path)}"><span class="hist-when">${esc(when(v.mtime))}</span><span class="hist-name" dir="ltr">${esc(base(v.path))}</span></button>`)
+      .join("") +
+    (list.length > shown.length ? `<button type="button" class="hist-row more" data-more="1">עוד ${list.length - shown.length} ישנים יותר…</button>` : "");
+  const r = $("histBtn")?.getBoundingClientRect();
+  if (r) Object.assign(histEl.style, { top: `${r.bottom + 6}px`, left: `${Math.max(8, Math.min(r.left, innerWidth - 300))}px` });
+}
+function toggleHistory() {
+  if (histEl && !histEl.hidden) return closeHistory();
+  if (!histEl) {
+    histEl = document.createElement("div");
+    histEl.className = "hist-menu";
+    histEl.dir = "rtl";
+    document.body.appendChild(histEl);
+    histEl.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const row = e.target.closest(".hist-row");
+      if (!row) return;
+      if (row.dataset.more) return (S.allRenders = true), drawHistory();
+      closeHistory();
+      setSource({ type: "file", path: row.dataset.path });
+    });
+    document.addEventListener("click", closeHistory);
+    document.addEventListener("keydown", (e) => e.key === "Escape" && closeHistory());
+    addEventListener("resize", closeHistory);
+  }
+  histEl.hidden = false;
+  drawHistory();
+}
+function closeHistory() {
+  if (histEl) histEl.hidden = true;
+}
+
+// Watching a video file while the folder has a live composition: say that it won't change, and offer the live view.
+function renderStale() {
+  const el = $("staleHint");
+  const v = S.source?.type === "file" && S.entries.length ? S.videos.find((x) => x.path === S.source.path) : null;
+  el.hidden = !v;
+  if (!v) return;
+  const render = v.kind === "render";
+  el.innerHTML =
+    `<span>${render ? `צופה ברינדור (${esc(when(v.mtime))}). הוא לא מתעדכן אחרי תיקון.` : "זה קובץ וידאו מהתיקייה, לא הסרטון שעורכים."}</span>` +
+    `<button type="button" class="btn sm" id="goLive">חזרה לסרטון</button>`;
+  $("goLive").addEventListener("click", () => {
+    const own = S.source.path.replace(/(^|\/)renders\/[^/]+$/i, "$1index.html");
+    const entry = render && S.entries.includes(own) ? own : S.entries[0];
+    const t = render ? S.t : 0;
+    setSource({ type: "live", entry });
+    // The same second, when it's the same video.
+    if (t > 0) (S.t = t), (S.restoreT = t);
+  });
+}
+
 function setSource(src) {
   pause();
+  if (S.zoom.z > 1) setZoom(1);
   S.range = null;
   S.source = src;
   S.t = 0;
@@ -908,7 +1041,7 @@ function openHelp() {
     `</ol>` +
     `<div class="keys">` +
     `<span>${key("רווח")} נגן / עצור</span><span>${key("←")} ${key("→")} פריים</span><span>${key("[")} ${key("]")} בין תיקונים</span>` +
-    `<span>${key("L")} לופ על קטע</span><span>${key("G")} קווי בטיחות</span><span>${key("F")} מסך מלא</span><span>${key(MOD)} מבטל עיגול</span>` +
+    `<span>${key("L")} לופ על קטע</span><span>${key("Z")} זום</span><span>${key("G")} קווי בטיחות</span><span>${key("F")} מסך מלא</span><span>${key(MOD)} מבטל עיגול</span>` +
     `</div>` +
     `<p class="more">למעלה: הפעמון משמיע צליל כשתיקון מסתיים, ״ייצוא תיקונים״ בצ׳אט מכין דף ללקוח, ו״רינדור״ פותח את הגדרות הרינדור של הסרטון הסופי.</p>` +
     `<div class="row"><button class="btn primary" id="helpOk">הבנתי, מתחילים</button></div>` +
@@ -1345,8 +1478,9 @@ async function redoChange(id, btn) {
 // Before / after: the same frame before a change and after it, over the preview
 // ======================================================================
 // A finished change to a live preview that still stands, with a picture from before it (same rule as the server's).
+const compareEntry = (n) => (n?.source === "live" ? n.entry : n?.cmpEntry) || null;
 const canCompare = (n) =>
-  !!n && (n.status === "done" || n.status === "unknown") && !n.undone && n.time != null && n.source === "live" && !!n.entry && !!(n.before || n.picture) && n.changed?.count !== 0;
+  !!n && (n.status === "done" || n.status === "unknown") && !n.undone && n.time != null && !!compareEntry(n) && !!(n.before || n.picture) && n.changed?.count !== 0;
 Object.assign(S, { shooting: new Set(), cmp: null });
 const cmpEl = document.createElement("div");
 cmpEl.id = "compare";
@@ -1390,6 +1524,7 @@ function renderCompare() {
   const before = `/p/${encPath(n.before ?? n.picture)}`;
   const after = `/p/${encPath(n.after)}?v=${n.afterAt ?? 0}`;
   const afterWord = n.afterLate ? "המצב עכשיו" : "אחרי";
+  const beforeWord = n.cmpEntry ? "לפני (מהרינדור)" : "לפני";
   const small = (i) => i.replace("<svg", '<svg width="14" height="14"');
   cmpEl.hidden = false;
   cmpEl.className = `compare ${c.mode}`;
@@ -1398,10 +1533,10 @@ function renderCompare() {
     `<div class="cmp-area">` +
     (c.mode === "side"
       ? `<div class="cmp-frame"><img class="cmp-a" src="${after}" alt="${afterWord}"><span class="cmp-tag after">${afterWord}</span></div>` +
-        `<div class="cmp-frame"><img class="cmp-b" src="${before}" alt="לפני"><canvas class="cmp-circle"></canvas><span class="cmp-tag before">לפני</span></div>`
+        `<div class="cmp-frame"><img class="cmp-b" src="${before}" alt="לפני"><canvas class="cmp-circle"></canvas><span class="cmp-tag before">${beforeWord}</span></div>`
       : `<div class="cmp-frame slide"><img class="cmp-a" src="${after}" alt="${afterWord}">` +
         `<div class="cmp-top"><img class="cmp-b" src="${before}" alt="לפני"><canvas class="cmp-circle"></canvas></div>` +
-        `<div class="cmp-bar"><i>${ICON.compare}</i></div><span class="cmp-tag after">${afterWord}</span><span class="cmp-tag before">לפני</span></div>`) +
+        `<div class="cmp-bar"><i>${ICON.compare}</i></div><span class="cmp-tag after">${afterWord}</span><span class="cmp-tag before">${beforeWord}</span></div>`) +
     `</div>` +
     `<div class="cmp-tools">` +
     `<button type="button" class="btn sm" data-cmp="mode">${small(c.mode === "side" ? ICON.compare : ICON.side)}${c.mode === "side" ? "פס גרירה" : "זה לצד זה"}</button>` +
@@ -1578,9 +1713,16 @@ function renderAi() {
   }
   if (agent === "claude") {
     const cur = st.claudeModel ?? "";
-    modelSel = `<select id="claudeModelPick" title="המודל ש-Claude ישתמש בו להערה הבאה. מודל קל עונה מהר יותר; לתיקונים מסובכים עדיף החזק.">${[["", "המודל הרגיל שלכם"], ["opus", "Opus · הכי חזק"], ["sonnet", "Sonnet · מהיר יותר"], ["haiku", "Haiku · הכי מהיר"]]
+    modelSel = `<select id="claudeModelPick" title="המודל ש-Claude ישתמש בו להערה הבאה. מודל קל עונה מהר יותר; לתיקונים מסובכים עדיף החזק.">${[["", "המודל הרגיל שלכם"], ["sonnet", "Sonnet · מומלץ לעריכה"], ["haiku", "Haiku · לתיקונים קטנים"], ["opus", "Opus · לשינויים גדולים"]]
       .map(([id, name]) => `<option value="${id}" ${id === cur ? "selected" : ""}>${name}</option>`)
       .join("")}</select>`;
+    // One line on what the picked model is good for, so the choice isn't a guess.
+    why ||= {
+      "": "מה שמוגדר אצלכם ב-Claude Code. לרוב זה המודל הכבד, אז לעריכה מהירה עדיף לבחור Sonnet.",
+      sonnet: "מהיר ומבין גם הערות שדורשות מחשבה: תזמון, אנימציה, כמה אלמנטים ביחד.",
+      haiku: "הכי מהיר. טוב לתיקון קטן וברור (צבע, טקסט, גודל, מיקום); בהערה מורכבת הוא עלול לפספס.",
+      opus: "הכי חזק והכי איטי. לסצנה חדשה, למבנה מחדש, או כשהאחרים לא הצליחו.",
+    }[cur];
   }
   row.innerHTML = `<label>AI</label>${agentSel}${modelSel}${why ? `<span class="why">${esc(why)}</span>` : ""}`;
   $("agentPick")?.addEventListener("change", (e) => api("/api/settings", { agent: e.target.value }));
@@ -1630,6 +1772,7 @@ async function sendNote(text, { anyMoment = false, render = null } = {}) {
     if (circled || S.source.type === "file") {
       $("composerHint").textContent = "מצלם את הפריים…";
       body.picture = await composePicture();
+      if (circled && S.source.type === "file") body.cleanPicture = (await composePicture({ strokes: false })) ?? undefined;
       // The same frame without the circle, for before / after.
       if (circled && S.source.type === "live") body.clean = (await prefetchFrame()) ?? undefined;
     }
@@ -1829,6 +1972,9 @@ document.addEventListener("keydown", (e) => {
   } else if (keyIs(e, "KeyL", "l") && !e.metaKey && !e.ctrlKey && !e.altKey) {
     e.preventDefault();
     cycleRange();
+  } else if (keyIs(e, "KeyZ", "z") && !e.metaKey && !e.ctrlKey && !e.altKey) {
+    e.preventDefault();
+    cycleZoom();
   } else if (keyIs(e, "KeyG", "g") && !e.metaKey && !e.ctrlKey && !e.altKey) {
     e.preventDefault();
     cycleGuides();
@@ -1855,7 +2001,9 @@ function applyProject(p) {
   S.entries = p.entries ?? [];
   S.entryInfo = p.entryInfo ?? {};
   S.videos = p.videos ?? [];
-  return S.videos.find((v) => !before.has(v.path) || before.get(v.path) < v.mtime);
+  const fresh = S.videos.filter((v) => !before.has(v.path) || before.get(v.path) < v.mtime);
+  // A render is the news; footage that landed at the same moment isn't.
+  return fresh.find((v) => v.kind === "render") ?? fresh[0];
 }
 
 async function load() {
@@ -1969,7 +2117,7 @@ function connect() {
     if (!S.source && (S.entries.length || S.videos.length)) {
       S.source = S.entries.length ? { type: "live", entry: S.entries[0] } : { type: "file", path: (S.videos.find((v) => v.kind === "render") ?? S.videos[0]).path };
       mountSource({ keepTime: false });
-    } else if (fresh && !(S.source?.type === "file" && S.source.path === fresh.path)) {
+    } else if (fresh && (fresh.kind === "render" || !S.entries.length) && !(S.source?.type === "file" && S.source.path === fresh.path)) {
       toast(`רינדור חדש: ${base(fresh.path)}`, "צפו בו", () => setSource({ type: "file", path: fresh.path }), 30000);
     } else if (fresh && S.source?.type === "file" && S.source.path === fresh.path) {
       mountSource();

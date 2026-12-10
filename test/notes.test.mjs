@@ -58,3 +58,16 @@ test("where the Claude app keeps its chat records, per system", async () => {
   assert.equal(win[1], "C:\\Users\\me\\AppData\\Local\\Claude\\claude-code-sessions");
   assert.equal(win[2], "C:\\Users\\me\\AppData\\Local\\Packages");
 });
+
+test("renderEntry: a render belongs to the composition next to its renders folder", async () => {
+  const { renderEntry, compareEntry, canCompare } = await import("../lib/notes.mjs");
+  assert.equal(renderEntry("renders/a.mp4", ["index.html", "intro/index.html"]), "index.html");
+  assert.equal(renderEntry("intro/renders/a.mp4", ["index.html", "intro/index.html"]), "intro/index.html");
+  assert.equal(renderEntry("other/renders/a.mp4", ["index.html"]), null);
+  assert.equal(renderEntry("video.mp4", ["index.html"]), null);
+  assert.equal(renderEntry("renders/a.mp4", []), null);
+  const onRender = { status: "done", time: 2, source: "renders/a.mp4", entry: null, picture: "p.jpg", cmpEntry: "index.html" };
+  assert.equal(compareEntry(onRender), "index.html");
+  assert.equal(canCompare(onRender), true);
+  assert.equal(canCompare({ ...onRender, cmpEntry: undefined }), false);
+});

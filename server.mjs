@@ -19,7 +19,7 @@ import {
 import * as claude from "./lib/agents/claude.mjs";
 import * as oc from "./lib/agents/opencode.mjs";
 import * as ollama from "./lib/agents/ollama.mjs";
-import { buildMessage, loadNotes, saveNotes, savePicture, snapshotFrame, canCompare, cleanFrame, isPicture, NOTES_DIR, MEMORY_FILE } from "./lib/notes.mjs";
+import { buildMessage, loadNotes, saveNotes, savePicture, snapshotFrame, canCompare, compareEntry, renderEntry, cleanFrame, isPicture, NOTES_DIR, MEMORY_FILE } from "./lib/notes.mjs";
 import { locate } from "./lib/locate.mjs";
 import { createFastShot } from "./lib/fastshot.mjs";
 import { exportHtml } from "./lib/export.mjs";
@@ -393,13 +393,13 @@ function frameAhead(entry, time) {
 const cleanAfter = new Map(); // note id -> filesEpoch when it finished
 function shootAfter(list) {
   const epoch = filesEpoch;
-  for (const n of list.filter((n) => canCompare(n) && project.entries.includes(n.entry))) {
+  for (const n of list.filter((n) => canCompare(n) && project.entries.includes(compareEntry(n)))) {
     cleanAfter.set(n.id, epoch);
     const valid = () => epoch === filesEpoch && canCompare(n) && !n.after;
     void (async () => {
       // Pushed aside by a frame a note needed: tried again once things are quiet, while it would still be true.
       for (let tries = 0; tries < 3 && valid(); tries++) {
-        const pic = await shoot(n.entry, n.time, `${n.id}-after`, { low: true, valid, how: n.pictureBy === "fast" ? null : "slow" });
+        const pic = await shoot(compareEntry(n), n.time, `${n.id}-after`, { low: true, valid, how: n.pictureBy === "fast" || n.cmpEntry ? null : "slow" });
         if (pic && epoch === filesEpoch) {
           Object.assign(n, { after: pic, afterAt: Date.now(), afterLate: undefined });
           return notesChanged();
@@ -411,13 +411,13 @@ function shootAfter(list) {
 /** "Before / after" on a note that has no "after" picture yet: the moment as it looks now. */
 async function afterNow(id) {
   const n = notes.find((x) => x.id === id);
-  if (!canCompare(n) || !project.entries.includes(n.entry)) return { error: "לתיקון הזה אין פריים להשוות." };
+  if (!canCompare(n) || !project.entries.includes(compareEntry(n))) return { error: "לתיקון הזה אין פריים להשוות." };
   const beforeFile = safeJoin(ROOT, n.before ?? n.picture);
   if (!beforeFile || !(await isPicture(beforeFile))) return { error: "לתיקון הזה לא נשמרה תמונת ״לפני״, אז אין מה להשוות." };
   if (n.after && (await isPicture(safeJoin(ROOT, n.after) ?? ""))) return { ok: true };
   if (run.active || busyFiles) return { error: "ה-AI עובד עכשיו. נסו שוב כשהוא מסיים." };
   const epoch = filesEpoch;
-  const pic = await shoot(n.entry, n.time, `${n.id}-after`, { how: n.pictureBy === "fast" ? null : "slow" });
+  const pic = await shoot(compareEntry(n), n.time, `${n.id}-after`, { how: n.pictureBy === "fast" || n.cmpEntry ? null : "slow" });
   if (!pic) return { error: "לא הצלחתי לצלם את הפריים. נסו שוב." };
   // Unless nothing has changed since this note finished, it may also show changes made after it.
   Object.assign(n, { after: pic, afterAt: Date.now(), afterLate: cleanAfter.get(n.id) === epoch && epoch === filesEpoch ? undefined : true });
@@ -657,6 +657,13 @@ async function addNote(body) {
   // The picture is taken now, before the AI changes anything, so it's what you saw. The window sends it when there's
   // a circle drawn on it (or for a video file); otherwise HyperFrames takes it here.
   if (time != null && body.picture) note.picture = await savePicture(ROOT, id, body.picture);
+  // A note written on a render: its "after" is the same second of the composition the render was made from.
+  if (note.picture && source && source !== "live") {
+    const from = renderEntry(source, project.entries);
+    if (from) note.cmpEntry = from;
+    // With a circle, the render's frame without it is kept too.
+    if (from && body.cleanPicture) note.before = (await savePicture(ROOT, `${id}-before`, body.cleanPicture)) ?? undefined;
+  }
   // With a circle, the same frame without the circle is kept too, for before / after.
   if (note.picture && source === "live" && cleanFrame(body.clean)) (note.before = body.clean), (note.pictureBy = shotBy.get(body.clean) ?? "slow");
   if (time != null && !note.picture && source === "live" && entry && project.entries.includes(entry)) {
@@ -925,6 +932,8 @@ if (already) {
 }
 
 await rescan();
+// Notes written on a render before "before / after" covered them.
+for (const n of notes) if (!n.cmpEntry && n.source && n.source !== "live" && n.picture && n.time != null) n.cmpEntry = renderEntry(n.source, project.entries) ?? undefined;
 for (let i = 0; i < 20; i++) {
   try {
     PORT = await listen(START_PORT + i);

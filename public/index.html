@@ -22,13 +22,13 @@
         <span class="sep">/</span>
         <select id="sessionPick" title="איזו שיחה של Claude Code לעקוב אחריה"></select>
         <button id="openChatBtn" class="btn sm" hidden title="פותח את השיחה הזאת באפליקציה של Claude">חזרה לצ׳אט</button>
+        <button id="renderBtn" class="btn primary" title="לבחור הגדרות ולבקש מה-AI לרנדר את הסרטון">רינדור</button>
       </div>
       <div class="spacer"></div>
       <div id="statusPill" class="pill"></div>
       <button id="sideBtn" class="icon-btn" title="להסתיר או להציג את הצעדים של ה-AI"></button>
       <button id="notifyBtn" class="icon-btn" title="צליל והתראה כשתיקון מסתיים"></button>
       <button id="helpBtn" class="icon-btn" title="איך מתחילים"></button>
-      <button id="renderBtn" class="btn primary" title="לבחור הגדרות ולבקש מה-AI לרנדר את הסרטון">רינדור</button>
     </header>
 
     <main class="grid">
@@ -46,9 +46,11 @@
           <div class="spacer"></div>
           <button id="muteBtn" class="icon-btn" title="סאונד פועל או כבוי"></button>
           <button id="reloadBtn" class="icon-btn" title="טען את התצוגה מחדש"></button>
+          <button id="zoomBtn" class="icon-btn zoom" title="זום על התמונה (Z)"></button>
           <button id="guidesBtn" class="icon-btn" title="קווי בטיחות (G)"></button>
           <button id="fsBtn" class="icon-btn" title="מסך מלא (F)"></button>
         </div>
+        <div id="staleHint" class="stale-hint" dir="rtl" hidden></div>
         <div id="viewer" class="viewer">
           <div id="flash" class="flash"></div>
           <div id="empty" class="empty"></div>
