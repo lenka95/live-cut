@@ -1,0 +1,76 @@
+<!doctype html>
+<!-- Live Cut's own hidden page for taking a frame's picture fast: the same live preview the window shows, at the
+     composition's real size, in a browser that stays open. Nobody looks at this page. -->
+<meta charset="utf-8" />
+<style>
+  html, body { margin: 0; background: #000; overflow: hidden; }
+  iframe { position: absolute; left: 0; top: 0; border: 0; background: #000; }
+</style>
+<script>
+  const L = (window.__lc = { ready: false, state: null, frame: null });
+  const post = (action, extra = {}) => L.frame?.contentWindow?.postMessage({ source: "hf-parent", type: "control", action, ...extra }, "*");
+  addEventListener("message", (ev) => {
+    if (!L.frame || ev.source !== L.frame.contentWindow) return;
+    const d = ev.data;
+    if (!d || d.source !== "hf-preview") return;
+    if (d.type === "ready") {
+      L.ready = true;
+      post("set-muted", { muted: true });
+    } else if (d.type === "state") L.state = d;
+  });
+  L.load = (src, w, h) => {
+    L.ready = false;
+    L.state = null;
+    L.frame?.remove();
+    const f = document.createElement("iframe");
+    f.allow = "autoplay";
+    Object.assign(f.style, { width: `${w}px`, height: `${h}px` });
+    f.src = src;
+    document.body.appendChild(f);
+    L.frame = f;
+  };
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const shown = (el) => {
+    const cs = el.ownerDocument.defaultView.getComputedStyle(el);
+    if (cs.display === "none" || cs.visibility === "hidden" || Number(cs.opacity) === 0) return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0;
+  };
+  /** Goes to a moment and waits until what's on screen is really that moment: the timeline, every video, pictures, fonts. */
+  L.seek = async (t, fps, loadMs, seekMs) => {
+    const until = async (fn, ms) => {
+      const end = performance.now() + ms;
+      while (performance.now() < end) {
+        try {
+          if (fn()) return true;
+        } catch {}
+        await sleep(25);
+      }
+      return false;
+    };
+    if (!(await until(() => L.ready, loadMs))) return "not-ready";
+    L.state = null;
+    post("pause");
+    post("seek", { timeSeconds: t, seekMode: "commit" });
+    // The preview lands on a whole frame, so it may stop up to one frame before the moment asked for.
+    const tol = 1.05 / (fps || 30);
+    if (!(await until(() => L.state && Math.abs(L.state.currentTime - t) <= tol && !L.state.isPlaying && !L.state.buffering, seekMs)))
+      return `no-state: ${JSON.stringify(L.state && { t: L.state.currentTime, playing: L.state.isPlaying, buffering: L.state.buffering })}`;
+    const doc = L.frame.contentDocument;
+    const settled = () =>
+      [...doc.querySelectorAll("video")].filter(shown).every((v) => !v.seeking && v.readyState >= 2) &&
+      [...doc.images].filter(shown).every((i) => i.complete) &&
+      doc.fonts.status === "loaded";
+    const why = () =>
+      [
+        ...[...doc.querySelectorAll("video")].filter(shown).filter((v) => v.seeking || v.readyState < 2).map((v) => `video ${v.currentSrc.split("/").pop()} seeking=${v.seeking} ready=${v.readyState}`),
+        ...[...doc.images].filter(shown).filter((i) => !i.complete).map((i) => `img ${i.currentSrc.split("/").pop()}`),
+        doc.fonts.status === "loaded" ? "" : "fonts",
+      ].filter(Boolean).slice(0, 4).join("; ");
+    if (!(await until(settled, seekMs))) return `not-settled: ${why()}`;
+    const win = L.frame.contentWindow;
+    await new Promise((r) => win.requestAnimationFrame(() => win.requestAnimationFrame(r)));
+    await sleep(60);
+    return settled() ? "ok" : `not-settled: ${why()}`;
+  };
+</script>

@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="lite-token" content="%%TOKEN%%" />
+    <title>%%NAME%%</title>
+    <link rel="icon" href="/logo.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&family=Heebo:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <header class="top">
+      <div class="brand">
+        <img src="/logo.svg" alt="" /><span dir="ltr">Live Cut</span>
+        <a class="handle" href="https://www.instagram.com/lenka_the_photographer/" target="_blank" rel="noopener" title="עקבו באינסטגרם" dir="ltr"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none"/></svg>@lenka_the_photographer</a>
+      </div>
+      <div class="where">
+        <span class="folder" id="folder"></span>
+        <span class="sep">/</span>
+        <select id="sessionPick" title="איזו שיחה של Claude Code לעקוב אחריה"></select>
+        <button id="openChatBtn" class="btn sm" hidden title="פותח את השיחה הזאת באפליקציה של Claude">חזרה לצ׳אט</button>
+      </div>
+      <div class="spacer"></div>
+      <div id="statusPill" class="pill"></div>
+      <button id="sideBtn" class="icon-btn" title="להסתיר או להציג את הצעדים של ה-AI"></button>
+      <button id="notifyBtn" class="icon-btn" title="צליל והתראה כשתיקון מסתיים"></button>
+      <button id="helpBtn" class="icon-btn" title="איך מתחילים"></button>
+      <button id="renderBtn" class="btn primary" title="לבחור הגדרות ולבקש מה-AI לרנדר את הסרטון">רינדור</button>
+    </header>
+
+    <main class="grid">
+      <section class="panel activity">
+        <div class="panel-head"><h2 id="activityTitle">מה ה-AI עושה</h2></div>
+        <div id="nowCard" class="now"></div>
+        <div id="todos" class="todos"></div>
+        <ol id="steps" class="steps"></ol>
+        <div id="usage" class="usage"></div>
+      </section>
+
+      <section class="stage">
+        <div class="viewer-head">
+          <div class="sources" id="sources"></div>
+          <div class="spacer"></div>
+          <button id="muteBtn" class="icon-btn" title="סאונד פועל או כבוי"></button>
+          <button id="reloadBtn" class="icon-btn" title="טען את התצוגה מחדש"></button>
+          <button id="guidesBtn" class="icon-btn" title="קווי בטיחות (G)"></button>
+          <button id="fsBtn" class="icon-btn" title="מסך מלא (F)"></button>
+        </div>
+        <div id="viewer" class="viewer">
+          <div id="flash" class="flash"></div>
+          <div id="empty" class="empty"></div>
+        </div>
+        <div class="transport">
+          <button id="playBtn" class="icon-btn play" title="נגן או עצור (רווח)"></button>
+          <button id="backBtn" class="icon-btn" title="פריים אחד אחורה (←)"></button>
+          <button id="fwdBtn" class="icon-btn" title="פריים אחד קדימה (→)"></button>
+          <span id="timeText" class="time">0:00.0</span>
+          <button id="speedBtn" class="btn sm speed" title="מהירות ניגון">1x</button>
+          <button id="rangeBtn" class="btn sm" title="לופ על קטע (L): לחיצה ראשונה קובעת התחלה, שנייה קובעת סוף ומנגנת בלופ, שלישית מבטלת"></button>
+          <button id="prevFixBtn" class="icon-btn" hidden title="התיקון הקודם ( [ )"></button>
+          <button id="nextFixBtn" class="icon-btn" hidden title="התיקון הבא ( ] )"></button>
+          <span class="spacer"></span>
+          <button id="clearDoneBtn" class="btn sm" hidden title="מוריד מהטיימליין את כל התיקונים שבוצעו. הם נשארים בצ׳אט."></button>
+          <span class="hint" dir="rtl">עצרו, סמנו בעיגול, וכתבו מה לשנות. ⌘Z / Ctrl+Z מבטל את העיגול האחרון.</span>
+        </div>
+        <div id="timeline" class="timeline">
+          <div id="ruler" class="ruler"></div>
+          <div id="lanes" class="lanes"></div>
+          <div id="rangeBand" class="range-band" hidden></div>
+          <div id="pins" class="pins"></div>
+          <div id="playhead" class="playhead"><i></i></div>
+        </div>
+      </section>
+
+      <section class="panel chat">
+        <div class="panel-head">
+          <h2>צ׳אט</h2>
+          <button id="exportBtn" class="btn sm" hidden title="כל התיקונים בדף אחד להדפסה או לשמירה כ-PDF">ייצוא תיקונים</button>
+          <button id="newChatBtn" class="btn sm" title="ההודעה הבאה תפתח שיחה חדשה">+ שיחה חדשה</button>
+        </div>
+        <div id="aiRow" class="ai-row"></div>
+        <div id="messages" class="messages"></div>
+        <div id="slowHint" class="long-hint" hidden></div>
+        <div id="longHint" class="long-hint" hidden></div>
+        <form id="composer" class="composer">
+          <div id="atChip" class="at-chip"></div>
+          <textarea id="input" rows="3" placeholder="מה לשנות כאן?" dir="rtl"></textarea>
+          <div class="composer-row">
+            <span id="composerHint" class="hint"></span>
+            <button id="stopBtn" type="button" class="btn ghost">עצור</button>
+            <button id="sendBtn" type="submit" class="btn primary">שלח</button>
+          </div>
+        </form>
+      </section>
+    </main>
+    <div id="help" class="help" hidden></div>
+    <div id="renderDlg" class="help" hidden></div>
+    <div id="toast" class="toast"></div>
+    <script src="/app.js" type="module"></script>
+  </body>
+</html>

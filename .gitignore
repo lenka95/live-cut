@@ -1,0 +1,4 @@
+node_modules/
+.live-cut/
+.final-phase-lite/
+.DS_Store
