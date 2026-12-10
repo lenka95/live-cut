@@ -930,9 +930,11 @@ function laneRows(dur) {
     const byTrack = new Map();
     for (const c of clips) (byTrack.get(c.track ?? 0) ?? byTrack.set(c.track ?? 0, []).get(c.track ?? 0)).push(c);
     for (const k of [...byTrack.keys()].sort((a, b) => a - b)) {
-      const list = byTrack.get(k);
-      const kind = list.every((c) => c.kind === "audio") ? "sound" : list.some((c) => c.kind === "video" || c.kind === "image") ? "video" : "scene";
-      rows.push({ kind, name: list[0].name, blocks: list });
+      // Layers that overlap on one track each get a row, named after what's in it.
+      for (const blocks of stack(byTrack.get(k), 6)) {
+        const kind = blocks.every((c) => c.kind === "audio") ? "sound" : blocks.some((c) => c.kind === "video" || c.kind === "image") ? "video" : "scene";
+        rows.push({ kind, name: blocks.length > 2 ? `${blocks[0].name} ועוד` : blocks.map((c) => c.name).join(", "), blocks });
+      }
     }
     return { rows };
   }
@@ -2012,6 +2014,8 @@ $("sessionPick").addEventListener("change", (e) => {
 $("openChatBtn").addEventListener("click", async () => {
   const r = await api("/api/open-chat", {});
   if (!r?.ok) toast("לא מצאתי את השיחה הזאת באפליקציה של Claude");
+  // The notes went to a copy of that chat (so the two never write over each other): it doesn't show what they did.
+  else if (r.copy) toast("פתחתי את השיחה המקורית באפליקציה. התיקונים מ-Live Cut נעשו בעותק שלה, אז הם לא מופיעים שם.", null, null, 9000);
 });
 $("newChatBtn").addEventListener("click", () => api("/api/follow", { id: null }));
 // The list of fixes as a page to print or save as a PDF, in a new tab.

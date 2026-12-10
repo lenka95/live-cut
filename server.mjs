@@ -991,12 +991,14 @@ async function handle(req, res) {
   }
   // Opens the Claude desktop app on the chat this session belongs to.
   if (p === "/api/open-chat") {
-    const local = follow.agent === "claude" ? (await claude.appChatFor(follow.id))?.id : null;
+    // A conversation Live Cut continued as a copy isn't in the app: then the chat it was copied from.
+    const chat = follow.agent === "claude" ? await claude.appChatOrOrigin(follow.id) : null;
+    const local = chat?.id;
     if (!local || !/^local_[A-Za-z0-9-]{1,64}$/.test(local)) return send(res, 200, { ok: false });
     const url = `claude://code/continue?session=${local}`;
     const [cmd, args] = process.platform === "darwin" ? ["open", [url]] : process.platform === "win32" ? ["cmd", ["/c", "start", "", url]] : ["xdg-open", [url]];
     execFile(cmd, args, () => {});
-    return send(res, 200, { ok: true });
+    return send(res, 200, { ok: true, copy: !!chat.copy });
   }
   if (p === "/api/follow") {
     if (body.id === "auto") {
