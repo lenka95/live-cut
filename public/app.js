@@ -245,6 +245,12 @@ function fit() {
   layoutMarks();
 }
 new ResizeObserver(fit).observe($("viewer"));
+// Which layer names fit depends on the timeline's width.
+let tlWidth = 0;
+new ResizeObserver(() => {
+  const w = $("tlArea").clientWidth;
+  if (Math.abs(w - tlWidth) > 20) (tlWidth = w), renderTimeline();
+}).observe($("tlArea"));
 
 window.addEventListener("message", (ev) => {
   if (!S.frame || ev.source !== S.frame.contentWindow) return;
@@ -909,6 +915,16 @@ function laneRows(dur) {
     return { rows };
   }
   const clips = S.clips.filter((c) => c.duration > 0).map((c) => ({ ...c, name: clipName(c) }));
+  // A one-letter code in front of several names ("S Open", "S Cta") says nothing to a person: it goes.
+  const lead = {};
+  for (const c of clips) {
+    const m = /^([A-Za-z])\s+\S/.exec(c.name);
+    if (m) lead[m[1]] = (lead[m[1]] ?? 0) + 1;
+  }
+  for (const c of clips) {
+    const m = /^([A-Za-z])\s+(\S.*)$/.exec(c.name);
+    if (m && lead[m[1]] > 1) c.name = m[2];
+  }
   if (S.allLayers) {
     // Everything, one row per track, as the composition has it.
     const byTrack = new Map();
@@ -922,22 +938,27 @@ function laneRows(dur) {
   }
   const full = (c) => c.start <= 0.05 && c.start + c.duration >= dur * 0.97;
   const scenes = S.scenes.length ? S.scenes.map((x) => ({ ...x, name: clipName(x), kind: "element", scene: true })) : clips.filter((c) => !full(c) && !MEDIA_KINDS.has(c.kind));
-  const add = (kind, name, list) => stack(list).forEach((blocks, i) => rows.push({ kind, name: i ? "" : name, blocks }));
+  const add = (kind, name, list, max = 2) => stack(list, max).forEach((blocks, i) => rows.push({ kind, name: i ? "" : name, blocks }));
   if (scenes.length) add("scene", S.scenes.length ? "סצנות" : "גרפיקה", scenes);
   add("video", "וידאו", clips.filter((c) => !full(c) && (c.kind === "video" || c.kind === "image")));
-  add("sound", "סאונד", clips.filter((c) => !full(c) && c.kind === "audio"));
+  add("sound", "סאונד", clips.filter((c) => !full(c) && c.kind === "audio"), 1);
   const bg = clips.filter(full);
   if (bg.length) {
     // The main footage first, then music, then the rest.
     const order = (c) => (c.kind === "video" ? 0 : c.kind === "audio" ? 1 : 2);
     const names = [...new Set(bg.sort((a, b) => order(a) - order(b) || a.track - b.track).map((c) => c.name))];
-    const label = names.slice(0, 4).join(" · ") + (names.length > 4 ? ` · ועוד ${names.length - 4}` : "");
+    const n = (k) => bg.filter(k).length;
+    const vids = n((c) => c.kind === "video"), music = n((c) => c.kind === "audio"), rest = n((c) => c.kind !== "video" && c.kind !== "audio");
+    const label = [vids && (vids === 1 ? "וידאו" : `${vids} וידאו`), music && (music === 1 ? "מוזיקה" : `${music} סאונד`), rest && `${rest} שכבות גרפיקה`].filter(Boolean).join(" · ");
     rows.push({ kind: "bg", name: "כל הסרטון", blocks: [{ start: 0, duration: dur, name: label, title: names.join(", ") }] });
   }
   return { rows };
 }
 function blockHtml(c) {
-  return `<div class="block" data-start="${c.start}" data-dur="${c.duration}" style="left:${pct(c.start)};width:calc(${pct(c.duration)} - 2px)" title="${esc(c.title ?? c.name)} · ${fmt(c.start)}–${fmt(c.start + c.duration)}">${esc(c.name)}</div>`;
+  // Only a name that fits; a block too narrow for one is a plain mark (its name shows on hover).
+  const w = ((c.duration || 0) / (S.dur || 1)) * ($("tlArea")?.clientWidth || 600);
+  const label = w >= 8 * Math.min(c.name.length, 6) + 14 ? esc(c.name) : "";
+  return `<div class="block ${label ? "" : "mark"}" dir="${dirOf(c.name)}" data-start="${c.start}" data-dur="${c.duration}" style="left:${pct(c.start)};width:calc(${pct(c.duration)} - 2px)" title="${esc(c.title ?? c.name)} · ${fmt(c.start)}–${fmt(c.start + c.duration)}">${label}</div>`;
 }
 
 function renderTimeline() {

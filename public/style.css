@@ -631,3 +631,5 @@ textarea:focus { border-color: rgba(255, 255, 255, 0.3); }
 .msg .atts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .msg .atts img { width: 54px; height: 54px; object-fit: cover; border-radius: 6px; border: 1px solid var(--line); }
 .msg .atts span { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 6px; padding: 2px 6px; direction: ltr; }
+.block.mark { padding: 0; min-width: 4px; }
+.lane.k-bg .block { text-align: center; }
